@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Fast helper CLI for KDE Desktop folder right-click menu."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+DIALOG_SCRIPT = Path.home() / ".local/share/nautilus-python/mactahoe_customize_folder_dialog.py"
+CUSTOM_DIR = Path.home() / ".local/share/icons/mactahoe-custom-folders"
+MENUBAR_CFG = Path.home() / ".config/mac-tahoe-menubar.json"
+AIRDROP_BIN = Path.home() / ".local/bin/mactahoe-airdrop"
+RENDER_VERSION = "v2"
+
+# Exact 7 macOS Tahoe folder color dots in left-to-right order matching screenshot
+DOT_COLORS = {
+    "red": "#fe342c",
+    "orange": "#ff8b1d",
+    "blue": "#2589ff",
+    "yellow": "#ffc61d",
+    "green": "#27d83d",
+    "purple": "#aa5adc",
+    "grey": "#686868",
+}
+
+
+def _load_dialog():
+    spec = importlib.util.spec_from_file_location("mactahoe_customize_folder_dialog", DIALOG_SCRIPT)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _read_folder_spec_fast(folder: str) -> tuple[str | None, str]:
+    dir_file = Path(folder) / ".directory"
+    if dir_file.is_file():
+        try:
+            for ln in dir_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                if ln.strip().startswith("X-MacTahoe-Folder="):
+                    raw = ln.split("=", 1)[1].strip()
+                    if "|" in raw:
+                        col, sym = raw.split("|", 1)
+                        color = None if (not col or col == "default") else col.lower()
+                        return color, (sym or "none")
+        except OSError:
+            pass
+    return None, "none"
+
+
+def _write_directory_fast(folder: str, icon_path: str | None, spec: str | None) -> None:
+    dir_file = Path(folder) / ".directory"
+    if icon_path is None:
+        if dir_file.is_file():
+            lines = dir_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            kept = [
+                ln for ln in lines
+                if not ln.strip().startswith("Icon=") and not ln.strip().startswith("X-MacTahoe-Folder=")
+            ]
+            non_empty = [ln.strip() for ln in kept if ln.strip() and not ln.strip().startswith("[Desktop Entry]")]
+            if not non_empty:
+                dir_file.unlink(missing_ok=True)
+            else:
+                dir_file.write_text("\n".join(kept) + "\n", encoding="utf-8")
+        return
+
+    if dir_file.is_file():
+        lines = dir_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        out: list[str] = []
+        in_entry = False
+        replaced_icon = False
+        replaced_spec = False
+        for ln in lines:
+            stripped = ln.strip()
+            if stripped.startswith("["):
+                if in_entry:
+                    if not replaced_icon:
+                        out.append(f"Icon={icon_path}")
+                        replaced_icon = True
+                    if spec and not replaced_spec:
+                        out.append(f"X-MacTahoe-Folder={spec}")
+                        replaced_spec = True
+                in_entry = stripped == "[Desktop Entry]"
+            elif in_entry and stripped.startswith("Icon="):
+                out.append(f"Icon={icon_path}")
+                replaced_icon = True
+                continue
+            elif in_entry and stripped.startswith("X-MacTahoe-Folder="):
+                if spec:
+                    out.append(f"X-MacTahoe-Folder={spec}")
+                replaced_spec = True
+                continue
+            out.append(ln)
+        if not any(s.strip() == "[Desktop Entry]" for s in out):
+            out.insert(0, "[Desktop Entry]")
+        if not replaced_icon:
+            out.append(f"Icon={icon_path}")
+        if spec and not replaced_spec:
+            out.append(f"X-MacTahoe-Folder={spec}")
+        dir_file.write_text("\n".join(out) + "\n", encoding="utf-8")
+    else:
+        content = f"[Desktop Entry]\nIcon={icon_path}\n"
+        if spec:
+            content += f"X-MacTahoe-Folder={spec}\n"
+        dir_file.write_text(content, encoding="utf-8")
+
+
+def _notify_kde_refresh(folder: str) -> None:
+    try:
+        st = os.stat(folder)
+        os.utime(folder, ns=(st.st_atime_ns, st.st_mtime_ns + 1000))
+    except OSError:
+        pass
+    dbus_send = shutil.which("dbus-send")
+    if dbus_send:
+        p = Path(folder).resolve()
+        urls = [p.as_uri(), (p / ".directory").as_uri()]
+        desktop_dir = (Path.home() / "Desktop").resolve()
+        try:
+            rel = p.relative_to(desktop_dir).as_posix()
+            urls.extend([f"desktop:/{rel}", f"desktop:/{rel}/.directory"])
+        except ValueError:
+            pass
+        subprocess.Popen(
+            [dbus_send, "--session", "--type=signal", "/KDirNotify",
+             "org.kde.KDirNotify.FilesChanged", f"array:string:{','.join(urls)}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+
+
+def _cached_icon_path(hex_color: str | None, symbol_key: str) -> Path:
+    digest = hashlib.sha256(f"{RENDER_VERSION}|{hex_color or 'default'}|{symbol_key}".encode("utf-8")).hexdigest()[:16]
+    return CUSTOM_DIR / f"folder-{digest}.png"
+
+
+def _menu_theme_state() -> tuple[str, bool]:
+    style = "auto"
+    if MENUBAR_CFG.is_file():
+        try:
+            data = json.loads(MENUBAR_CFG.read_text(encoding="utf-8"))
+            raw = str(data.get("menu_popup_style", "auto")).lower()
+            if raw in ("white", "black"):
+                style = raw
+        except Exception:
+            pass
+    if style == "white":
+        return "white", False
+    if style == "black":
+        return "black", True
+    dark = False
+    kdeglobals = Path.home() / ".config/kdeglobals"
+    if kdeglobals.is_file():
+        try:
+            for ln in kdeglobals.read_text(encoding="utf-8", errors="replace").splitlines():
+                if ln.strip().startswith("ColorScheme="):
+                    dark = "dark" in ln.split("=", 1)[1].lower()
+                    break
+        except OSError:
+            pass
+    return "auto", dark
+
+
+def _active_color_key(folder: str) -> str:
+    if not os.path.isdir(folder):
+        return "none"
+    cur_hex, _ = _read_folder_spec_fast(folder)
+    if cur_hex:
+        cur_low = cur_hex.lower()
+        for k, v in DOT_COLORS.items():
+            if v.lower() == cur_low:
+                return k
+    return "none"
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        return 1
+    cmd = argv[1]
+
+    if cmd == "--status":
+        folder = argv[2] if len(argv) > 2 else ""
+        style, dark = _menu_theme_state()
+        print(json.dumps({
+            "activeColor": _active_color_key(folder),
+            "menuStyle": style,
+            "dark": dark,
+        }))
+        return 0
+
+    if cmd == "--color" and len(argv) >= 4:
+        key = argv[2].lower()
+        folders = [p for p in argv[3:] if os.path.isdir(p)]
+        if not folders:
+            return 1
+        target_hex = DOT_COLORS.get(key)
+        if target_hex and _active_color_key(folders[0]) == key:
+            target_hex = None
+
+        # Ultra-fast path when symbol is none and PNG is already cached (skips importing GTK4/Adw)
+        all_fast = True
+        for folder in folders:
+            _cur_col, cur_sym = _read_folder_spec_fast(folder)
+            if cur_sym != "none" and not cur_sym.startswith("file:"):
+                png = _cached_icon_path(target_hex, cur_sym)
+                if not png.is_file():
+                    all_fast = False
+                    break
+            elif cur_sym.startswith("file:"):
+                all_fast = False
+                break
+            elif target_hex is not None and not _cached_icon_path(target_hex, "none").is_file():
+                all_fast = False
+                break
+
+        if all_fast:
+            for folder in folders:
+                _cur_col, cur_sym = _read_folder_spec_fast(folder)
+                if target_hex is None and cur_sym == "none":
+                    _write_directory_fast(folder, None, None)
+                else:
+                    png = _cached_icon_path(target_hex, cur_sym)
+                    spec = f"{target_hex or 'default'}|{cur_sym}"
+                    _write_directory_fast(folder, str(png), spec)
+                _notify_kde_refresh(folder)
+            return 0
+
+        mod = _load_dialog()
+        if mod is None:
+            return 1
+        mod.apply_folder_color(folders, target_hex)
+        return 0
+
+    if cmd == "--dialog" and len(argv) >= 3:
+        folders = [p for p in argv[2:] if os.path.isdir(p)]
+        if not folders or not DIALOG_SCRIPT.is_file():
+            return 1
+        subprocess.run([sys.executable, str(DIALOG_SCRIPT), *folders], check=False)
+        return 0
+
+    if cmd == "--duplicate" and len(argv) >= 3:
+        src = Path(argv[2])
+        if not src.is_dir():
+            return 1
+        dst = src.parent / f"{src.name} copy"
+        idx = 2
+        while dst.exists():
+            dst = src.parent / f"{src.name} copy {idx}"
+            idx += 1
+        shutil.copytree(src, dst, symlinks=True)
+        return 0
+
+    if cmd == "--compress" and len(argv) >= 3:
+        src = Path(argv[2])
+        if not src.is_dir():
+            return 1
+        out_base = src.parent / src.name
+        candidate = src.parent / f"{src.name}.zip"
+        idx = 2
+        while candidate.exists():
+            out_base = src.parent / f"{src.name} {idx}"
+            candidate = src.parent / f"{src.name} {idx}.zip"
+            idx += 1
+        shutil.make_archive(str(out_base), "zip", root_dir=str(src.parent), base_dir=src.name)
+        return 0
+
+    if cmd == "--share" and len(argv) >= 3:
+        paths = [p for p in argv[2:] if os.path.exists(p)]
+        if not paths:
+            return 1
+        cmd_bin = str(AIRDROP_BIN) if AIRDROP_BIN.is_file() else shutil.which("mactahoe-airdrop")
+        if cmd_bin:
+            subprocess.Popen(
+                [cmd_bin, "share", *paths],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
+            return 0
+        kc = shutil.which("kdeconnect-handler")
+        if kc:
+            subprocess.Popen([kc, *paths], start_new_session=True, close_fds=True)
+            return 0
+        return 1
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

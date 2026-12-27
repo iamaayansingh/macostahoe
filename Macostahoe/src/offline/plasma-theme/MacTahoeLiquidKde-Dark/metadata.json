@@ -1,0 +1,24 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Aayan Singh"
+            }
+        ],
+        "Category": "Plasma 6.0 theme",
+        "Description": "MacTahoeLiquidKde Dark by Aayan Singh",
+        "Description[zh_CN]": "MacTahoe 暗黑苹果主题，由 Aayan Singh 设计制作",
+        "EnabledByDefault": true,
+        "Id": "MacTahoeLiquidKde-Dark",
+        "License": "GPL-3.0",
+        "Name": "MacTahoeLiquidKde-Dark",
+        "Name[zh_CN]": "MacTahoe 暗黑苹果",
+        "Version": "6.2.0",
+        "Website": "https://github.com/iamaayansingh/macostahoe",
+        "Name[pt_BR]": "MacTahoeLiquidKde-Dark",
+        "Description[pt_BR]": "MacTahoeLiquidKde escuro por Aayan Singh",
+        "Name[de]": "MacTahoeLiquidKde-Dark",
+        "Description[de]": "MacTahoeLiquidKde Dunkel von Aayan Singh"
+    },
+    "X-Plasma-API": "5.0"
+}

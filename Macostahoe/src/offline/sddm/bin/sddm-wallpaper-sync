@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""Synchronize the active KDE Plasma desktop wallpaper to SDDM's wallpaper target."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import urllib.parse
+import zlib
+from pathlib import Path
+
+USER_WALLPAPER_TARGET = Path.home() / ".local/share/sddm-wallpaper/current"
+SYSTEM_WALLPAPER_DIR = Path("/var/lib/sddm-wallpaper")
+SYSTEM_WALLPAPER_TARGET = SYSTEM_WALLPAPER_DIR / "current"
+STATE_FILE = Path.home() / ".local/state/sddm-wallpaper-sync/state.json"
+
+APPLETS_RC = Path.home() / ".config/plasma-org.kde.plasma.desktop-appletsrc"
+KDEGLOBALS = Path.home() / ".config/kdeglobals"
+
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"}
+RES_RE = re.compile(r"(\d+)x(\d+)")
+DESKTOP_SECTION_RE = re.compile(r"^Containments\]\[([^]]+)$")
+
+
+def _parse_kde_ini(path: Path) -> dict[str, dict[str, str]]:
+    sections: dict[str, dict[str, str]] = {}
+    if not path.is_file():
+        return sections
+    current = ""
+    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1]
+            sections.setdefault(current, {})
+            continue
+        if "=" in line:
+            key, value = line.split("=", 1)
+            sections.setdefault(current, {})[key.strip()] = value.strip()
+    return sections
+
+
+def _is_plasma_dark() -> bool:
+    sections = _parse_kde_ini(KDEGLOBALS)
+    bg = sections.get("Colors:Window", {}).get("BackgroundNormal", "")
+    parts = [p.strip() for p in bg.split(",")]
+    if len(parts) == 3:
+        try:
+            r, g, b = (int(p) for p in parts)
+            luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            return luminance < 128.0
+        except ValueError:
+            pass
+    laf = sections.get("KDE", {}).get("LookAndFeelPackage", "").lower()
+    return "dark" in laf
+
+
+def _is_night_time() -> bool:
+    hour = datetime.datetime.now().hour
+    return hour >= 18 or hour < 6
+
+
+def _should_use_dark_variant(fragment: str, dynamic_mode: str) -> bool:
+    frag = fragment.lower()
+    if frag == "dark":
+        return True
+    if frag == "light":
+        return False
+    if frag == "day-night":
+        return _is_night_time()
+    if dynamic_mode == "3":
+        return True
+    if dynamic_mode == "2":
+        return False
+    if dynamic_mode == "1":
+        return _is_night_time()
+    return _is_plasma_dark()
+
+
+def _query_plasmashell_live() -> dict[str, str] | None:
+    script = """
+var all = desktops();
+var best = null;
+for (var i = 0; i < all.length; i++) {
+    var d = all[i];
+    if (d.screen === 0) { best = d; break; }
+    if (!best && d.screen >= 0) best = d;
+}
+if (!best && all.length > 0) best = all[0];
+if (best) {
+    var plugin = best.wallpaperPlugin;
+    best.currentConfigGroup = ["Wallpaper", plugin, "General"];
+    print("SYNC_JSON:" + JSON.stringify({
+        plugin: plugin,
+        image: String(best.readConfig("Image", "")),
+        dynamicMode: String(best.readConfig("DynamicMode", "")),
+        videoUrls: String(best.readConfig("VideoUrls", "")),
+        color: String(best.readConfig("Color", ""))
+    }));
+}
+"""
+    for qdbus in ("qdbus6", "qdbus-qt6", "qdbus"):
+        if not shutil.which(qdbus):
+            continue
+        try:
+            res = subprocess.run(
+                [qdbus, "org.kde.plasmashell", "/PlasmaShell",
+                 "org.kde.PlasmaShell.evaluateScript", script],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if res.returncode != 0:
+            continue
+        for line in res.stdout.splitlines():
+            if line.startswith("SYNC_JSON:"):
+                try:
+                    data = json.loads(line[len("SYNC_JSON:"):])
+                    if isinstance(data, dict) and data.get("plugin"):
+                        return {k: str(v) for k, v in data.items()}
+                except json.JSONDecodeError:
+                    pass
+    return None
+
+
+def _query_appletsrc_fallback() -> dict[str, str] | None:
+    sections = _parse_kde_ini(APPLETS_RC)
+    candidates: list[tuple[int, str, dict[str, str]]] = []
+    for section, values in sections.items():
+        if not DESKTOP_SECTION_RE.fullmatch(section):
+            continue
+        plugin_type = values.get("plugin", "")
+        if plugin_type not in ("org.kde.plasma.folder", "org.kde.plasma.desktop"):
+            continue
+        try:
+            screen = int(values.get("lastScreen", "999"))
+        except ValueError:
+            screen = 999
+        if screen < 0:
+            screen = 999
+        candidates.append((screen, section, values))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    _, section, values = candidates[0]
+    wp_plugin = values.get("wallpaperplugin", "org.kde.image")
+    general = sections.get(f"{section}][Wallpaper][{wp_plugin}][General", {})
+    return {
+        "plugin": wp_plugin,
+        "image": general.get("Image", ""),
+        "dynamicMode": general.get("DynamicMode", ""),
+        "videoUrls": general.get("VideoUrls", ""),
+        "color": general.get("Color", ""),
+    }
+
+
+def _pick_best_image(directory: Path) -> Path | None:
+    if not directory.is_dir():
+        return None
+    images = [
+        p for p in directory.iterdir()
+        if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+    ]
+    if not images:
+        return None
+
+    def score(p: Path) -> tuple[int, str]:
+        m = RES_RE.search(p.stem)
+        area = int(m.group(1)) * int(m.group(2)) if m else 0
+        return (area, p.name)
+
+    images.sort(key=score, reverse=True)
+    return images[0]
+
+
+def _resolve_image_path(raw_image: str, dynamic_mode: str) -> Path | None:
+    if not raw_image:
+        return None
+    parsed = urllib.parse.urlparse(raw_image)
+    fragment = parsed.fragment or ""
+    if parsed.scheme == "file":
+        path_str = urllib.parse.unquote(parsed.path)
+    elif parsed.scheme == "":
+        path_str = urllib.parse.unquote(raw_image.split("#", 1)[0])
+    else:
+        return None
+
+    target = Path(path_str)
+    if target.is_file():
+        return target
+    if target.is_dir():
+        use_dark = _should_use_dark_variant(fragment, dynamic_mode)
+        contents = target / "contents"
+        if use_dark:
+            picked = _pick_best_image(contents / "images_dark")
+            if picked:
+                return picked
+        picked = _pick_best_image(contents / "images")
+        if picked:
+            return picked
+        return _pick_best_image(target)
+    return None
+
+
+def _resolve_video_path(raw_urls: str) -> Path | None:
+    if not raw_urls:
+        return None
+    try:
+        items = json.loads(raw_urls)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if not isinstance(item, dict) or not item.get("enabled", True):
+            continue
+        filename = str(item.get("filename", ""))
+        if not filename:
+            continue
+        parsed = urllib.parse.urlparse(filename)
+        path_str = urllib.parse.unquote(parsed.path if parsed.scheme == "file" else filename)
+        p = Path(path_str)
+        if p.is_file():
+            return p
+    return None
+
+
+def _make_solid_png(color_str: str) -> bytes:
+    r, g, b = 15, 23, 42
+    c = color_str.strip()
+    if c.startswith("#") and len(c) in (7, 9):
+        try:
+            offset = 3 if len(c) == 9 else 1
+            r = int(c[offset:offset + 2], 16)
+            g = int(c[offset + 2:offset + 4], 16)
+            b = int(c[offset + 4:offset + 6], 16)
+        except ValueError:
+            pass
+    elif "," in c:
+        parts = [p.strip() for p in c.split(",")]
+        if len(parts) >= 3:
+            try:
+                r, g, b = (max(0, min(255, int(p))) for p in parts[:3])
+            except ValueError:
+                pass
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    w = h = 16
+    raw = b"".join(b"\x00" + bytes([r, g, b]) * w for _ in range(h))
+    ihdr = struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _atomic_write_bytes(dst: Path, data: bytes) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(dst.parent, 0o755)
+    fd, tmp_name = tempfile.mkstemp(prefix=".sddm-wp-", dir=str(dst.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, dst)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_copy_file(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(dst.parent, 0o755)
+    fd, tmp_name = tempfile.mkstemp(prefix=".sddm-wp-", dir=str(dst.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out_f, src.open("rb") as in_f:
+            shutil.copyfileobj(in_f, out_f)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, dst)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_state(state: dict) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, STATE_FILE)
+
+
+def _targets_ready(need_system: bool) -> bool:
+    if not USER_WALLPAPER_TARGET.is_file():
+        return False
+    if need_system and not SYSTEM_WALLPAPER_TARGET.is_file():
+        return False
+    return True
+
+
+def _sync_user_avatar() -> None:
+    user = os.environ.get("USER") or Path.home().name
+    accounts_icon = Path("/var/lib/AccountsService/icons") / user
+    face = Path.home() / ".face"
+    face_icon = Path.home() / ".face.icon"
+    if not accounts_icon.is_file():
+        return
+    try:
+        src_bytes = accounts_icon.read_bytes()
+        cur_bytes = face.read_bytes() if face.is_file() else b""
+        if src_bytes != cur_bytes:
+            _atomic_write_bytes(face, src_bytes)
+        if not face_icon.is_symlink() or os.readlink(face_icon) != ".face":
+            tmp_link = Path.home() / ".face.icon.tmp"
+            tmp_link.unlink(missing_ok=True)
+            os.symlink(".face", tmp_link)
+            os.replace(tmp_link, face_icon)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    _sync_user_avatar()
+    info = _query_plasmashell_live() or _query_appletsrc_fallback()
+    if not info:
+        return 0
+
+    plugin = info.get("plugin", "org.kde.image")
+    system_writable = SYSTEM_WALLPAPER_DIR.is_dir() and os.access(SYSTEM_WALLPAPER_DIR, os.W_OK)
+
+    source_file: Path | None = None
+    solid_color: str | None = None
+    video_file: Path | None = None
+
+    if plugin in ("org.kde.image", "org.kde.slideshow"):
+        source_file = _resolve_image_path(info.get("image", ""), info.get("dynamicMode", ""))
+    elif plugin == "luisbocanegra.smart.video.wallpaper.reborn":
+        video_file = _resolve_video_path(info.get("videoUrls", ""))
+        if not video_file:
+            source_file = _resolve_image_path(info.get("image", ""), info.get("dynamicMode", ""))
+    elif plugin == "org.kde.color":
+        solid_color = info.get("color", "#0f172a")
+    else:
+        source_file = _resolve_image_path(info.get("image", ""), info.get("dynamicMode", ""))
+
+    if source_file is not None:
+        st = source_file.stat()
+        sig = {
+            "kind": "file",
+            "path": str(source_file),
+            "mtime_ns": st.st_mtime_ns,
+            "size": st.st_size,
+        }
+    elif video_file is not None:
+        st = video_file.stat()
+        sig = {
+            "kind": "video",
+            "path": str(video_file),
+            "mtime_ns": st.st_mtime_ns,
+            "size": st.st_size,
+        }
+    elif solid_color is not None:
+        sig = {"kind": "color", "color": solid_color}
+    else:
+        return 0
+
+    prev = _load_state()
+    if prev == sig and _targets_ready(system_writable):
+        return 0
+
+    if source_file is not None:
+        _atomic_copy_file(source_file, USER_WALLPAPER_TARGET)
+        if system_writable:
+            _atomic_copy_file(source_file, SYSTEM_WALLPAPER_TARGET)
+    elif video_file is not None and shutil.which("ffmpeg"):
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tmp_frame = Path(tf.name)
+        try:
+            res = subprocess.run(
+                ["ffmpeg", "-y", "-ss", "2", "-i", str(video_file), "-frames:v", "1", str(tmp_frame)],
+                capture_output=True, timeout=20, check=False,
+            )
+            if res.returncode != 0 or not tmp_frame.is_file() or tmp_frame.stat().st_size == 0:
+                subprocess.run(
+                    ["ffmpeg", "-y", "-i", str(video_file), "-frames:v", "1", str(tmp_frame)],
+                    capture_output=True, timeout=20, check=True,
+                )
+            _atomic_copy_file(tmp_frame, USER_WALLPAPER_TARGET)
+            if system_writable:
+                _atomic_copy_file(tmp_frame, SYSTEM_WALLPAPER_TARGET)
+        finally:
+            tmp_frame.unlink(missing_ok=True)
+    elif solid_color is not None:
+        png_bytes = _make_solid_png(solid_color)
+        _atomic_write_bytes(USER_WALLPAPER_TARGET, png_bytes)
+        if system_writable:
+            _atomic_write_bytes(SYSTEM_WALLPAPER_TARGET, png_bytes)
+
+    _save_state(sig)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,23 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Aayan Singh"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Fixed-size Medium Liquid Glass Batteries desktop widget (4 circular rings with percentages underneath).",
+        "EnabledByDefault": true,
+        "FormFactors": [
+            "desktop"
+        ],
+        "Icon": "battery",
+        "Id": "org.kde.mac-tahoe-liquid-kde.batteries-medium",
+        "License": "GPL-3.0-or-later",
+        "Name": "macOS Batteries (Medium)",
+        "Version": "1.0",
+        "Website": "https://github.com/iamaayansingh/macostahoe"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

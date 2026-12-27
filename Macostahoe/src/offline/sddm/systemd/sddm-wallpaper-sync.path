@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch KDE Plasma wallpaper and theme config for changes
+
+[Path]
+PathChanged=%h/.config/plasma-org.kde.plasma.desktop-appletsrc
+PathChanged=%h/.config/kdeglobals
+TriggerLimitIntervalSec=1s
+TriggerLimitBurst=50
+Unit=sddm-wallpaper-sync.service
+
+[Install]
+WantedBy=graphical-session.target plasma-plasmashell.service

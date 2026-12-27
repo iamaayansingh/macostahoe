@@ -1,0 +1,7 @@
+[Unit]
+StartLimitIntervalSec=0
+Description=Sync KDE Lock Screen clock style & wallpaper to SDDM
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/bin/sddm-clock-sync

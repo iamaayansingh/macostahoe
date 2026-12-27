@@ -1,0 +1,11 @@
+[Unit]
+Description=Sync active KDE Plasma desktop wallpaper to SDDM login screen
+After=plasma-plasmashell.service graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/sddm-wallpaper-sync
+
+[Install]
+WantedBy=plasma-plasmashell.service graphical-session.target

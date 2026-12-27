@@ -1,0 +1,24 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Aayan Singh"
+            }
+        ],
+        "Category": "System Information",
+        "NoDisplay": true,
+        "Description": "Shared base assets for macOS Batteries Liquid Glass widgets.",
+        "EnabledByDefault": false,
+        "FormFactors": [
+            "desktop"
+        ],
+        "Icon": "battery",
+        "Id": "org.kde.mac-tahoe-liquid-kde.batteries",
+        "License": "GPL-3.0-or-later",
+        "Name": "macOS Batteries",
+        "Version": "1.0",
+        "Website": "https://github.com/iamaayansingh/macostahoe"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Control and inspect the independent top menu bar and bottom dock glass settings."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CONFIG_PATH = Path.home() / ".config" / "mac-tahoe-menubar.json"
+DEFAULT_CONFIG = {
+    "show_menubar_background": False,
+    "reduce_transparency": False,
+    "increase_contrast": False,
+    "liquid_glass_tinted": False,
+    "menubar_foreground": "auto",
+    "menu_popup_style": "auto",
+    "dock_style": "auto",
+    "dock_height": 0,
+    "dock_icon_size": 0,
+    "dock_spacing": -1,
+    "dock_width_padding": -1,
+    "dock_magnification": 0,
+    "dock_hover_expand": True,
+}
+
+
+def load_config() -> dict:
+    data = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.is_file():
+        try:
+            loaded = json.loads(CONFIG_PATH.read_text())
+            if isinstance(loaded, dict):
+                for key in ("show_menubar_background", "reduce_transparency", "increase_contrast",
+                            "liquid_glass_tinted", "dock_hover_expand"):
+                    if isinstance(loaded.get(key), bool):
+                        data[key] = loaded[key]
+                for key in ("dock_height", "dock_icon_size", "dock_spacing", "dock_width_padding", "dock_magnification"):
+                    if isinstance(loaded.get(key), int):
+                        data[key] = loaded[key]
+                if loaded.get("menubar_foreground") in ("auto", "white", "black"):
+                    data["menubar_foreground"] = loaded["menubar_foreground"]
+                if loaded.get("menu_popup_style") in ("auto", "white", "black"):
+                    data["menu_popup_style"] = loaded["menu_popup_style"]
+                elif loaded.get("menu_popup_style") == "transparent":
+                    data["menu_popup_style"] = "auto"
+                if loaded.get("dock_style") in ("auto", "liquid", "transparent", "frosted"):
+                    data["dock_style"] = loaded["dock_style"]
+                elif loaded.get("dock_transparent") is True:
+                    data["dock_style"] = "transparent"
+        except (OSError, ValueError):
+            pass
+    return data
+
+
+def save_config(data: dict) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".mac-tahoe-menubar-", dir=str(CONFIG_PATH.parent))
+    try:
+        with os.fdopen(fd, "w") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+        os.replace(tmp, CONFIG_PATH)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def notify_menubar() -> None:
+    if shutil.which("dbus-send"):
+        subprocess.run(
+            ["dbus-send", "--session", "--type=signal", "/org/kde/MacTahoe/MenuBar",
+             "org.kde.MacTahoe.MenuBar.reconfigure"],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+
+def sync_plasma_dock(height: int | None = None, magnification: int | None = None) -> None:
+    qdbus = shutil.which("qdbus6") or shutil.which("qdbus")
+    if not qdbus or (height is None and magnification is None):
+        return
+    lines = [
+        "for (var p of panels()) {",
+        "  var widgets = p.widgets();",
+        "  var isDock = false;",
+        "  for (var w of widgets) {",
+        "    if (w.type === 'org.kde.mac.tahoe.liquid.icontasks') {",
+        "      isDock = true;",
+        "      w.currentConfigGroup = ['General'];",
+    ]
+    if height is not None:
+        h = max(44, min(140, int(height)))
+        lines.append(f"      w.writeConfig('dockSize', {h});")
+    if magnification is not None:
+        m = max(100, min(250, int(magnification)))
+        lines.append(f"      w.writeConfig('dockMagnification', {m});")
+    lines.extend([
+        "      w.reloadConfig();",
+        "    }",
+        "  }",
+    ])
+    if height is not None:
+        h = max(44, min(140, int(height)))
+        lines.append(f"  if (isDock) p.height = {h};")
+    lines.append("}")
+    subprocess.run(
+        [qdbus, "org.kde.plasmashell", "/PlasmaShell",
+         "org.kde.PlasmaShell.evaluateScript", "\n".join(lines)],
+        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def toggle_value(current: bool, arg: str) -> bool:
+    if arg == "toggle":
+        return not current
+    return arg == "on"
+
+
+def runtime_status_path() -> Path:
+    xdg_rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(xdg_rt) / "mac-tahoe-menubar-status.json"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Manage top menu bar and bottom dock glass independently.")
+    parser.add_argument("--status", action="store_true", help="Print live status as JSON.")
+    parser.add_argument("--show-background", choices=("on", "off", "toggle"),
+                        help="Toggle translucent blurred menu bar background.")
+    parser.add_argument("--reduce-transparency", choices=("on", "off", "toggle"),
+                        help="Toggle flat opaque menu bar strip (top bar only).")
+    parser.add_argument("--increase-contrast", choices=("on", "off", "toggle"),
+                        help="Toggle Increase Contrast for the top bar (forces menu bar Reduce Transparency on).")
+    parser.add_argument("--liquid-glass", choices=("clear", "tinted"),
+                        help="Switch menu bar Liquid Glass between Clear and Tinted (top bar only).")
+    parser.add_argument("--foreground", choices=("auto", "white", "black", "toggle"),
+                        help="Set or toggle top bar text/icons color (auto, white, or black).")
+    parser.add_argument("--menu-style", choices=("auto", "white", "black", "transparent"),
+                        help="Set top bar & right-click menu background style (auto, white, or black).")
+    parser.add_argument("--dock-style", choices=("auto", "liquid", "transparent", "frosted"),
+                        help="Set bottom Dock style (auto follows Water/Normal/Frosted, or choose liquid/transparent/frosted).")
+    parser.add_argument("--dock-transparent", choices=("on", "off", "toggle"),
+                        help="Shortcut to switch bottom Dock between transparent and automatic Water/Normal/Frosted glass.")
+    parser.add_argument("--dock-height", type=int,
+                        help="Set Dock height in px (44..140, or 0 for panel default).")
+    parser.add_argument("--dock-icon-size", type=int,
+                        help="Set custom Dock icon size in px (28..128, or 0 for proportional auto).")
+    parser.add_argument("--dock-spacing", type=int,
+                        help="Set custom Dock icon gap in px (0..32, or -1 for proportional auto).")
+    parser.add_argument("--dock-width-pad", type=int,
+                        help="Set extra Dock horizontal side padding in px (0..80, or -1 for auto).")
+    parser.add_argument("--dock-magnification", type=int,
+                        help="Set Dock hover magnification percentage (100..250, or 0 to follow panel config).")
+    parser.add_argument("--dock-hover-expand", choices=("on", "off", "toggle"),
+                        help="Expand Dock pill width on hover so edge icons stay inside the Dock.")
+    parser.add_argument("--appearance", choices=("light", "dark", "auto"),
+                        help="Switch system appearance (Light, Dark, or Auto following Night Light).")
+    args = parser.parse_args()
+
+    cfg = load_config()
+    changed = False
+
+    if args.show_background is not None:
+        cfg["show_menubar_background"] = toggle_value(cfg["show_menubar_background"], args.show_background)
+        changed = True
+
+    if args.reduce_transparency is not None:
+        cfg["reduce_transparency"] = toggle_value(cfg["reduce_transparency"], args.reduce_transparency)
+        changed = True
+
+    if args.increase_contrast is not None:
+        val = toggle_value(cfg["increase_contrast"], args.increase_contrast)
+        cfg["increase_contrast"] = val
+        changed = True
+        if shutil.which("kwriteconfig6"):
+            subprocess.run(
+                ["kwriteconfig6", "--file", "kdeglobals", "--group", "Accessibility",
+                 "--key", "IncreaseContrast", "true" if val else "false"],
+                check=False,
+            )
+
+    if args.liquid_glass is not None:
+        cfg["liquid_glass_tinted"] = (args.liquid_glass == "tinted")
+        changed = True
+
+    if args.foreground is not None:
+        if args.foreground == "toggle":
+            cur = cfg["menubar_foreground"]
+            if cur == "auto":
+                rt = runtime_status_path()
+                live_fg = "#000000"
+                if rt.is_file():
+                    try:
+                        live_fg = json.loads(rt.read_text()).get("foreground", "#000000")
+                    except (OSError, ValueError):
+                        pass
+                cfg["menubar_foreground"] = "black" if live_fg.lower() == "#ffffff" else "white"
+            else:
+                cfg["menubar_foreground"] = "black" if cur == "white" else "white"
+        else:
+            cfg["menubar_foreground"] = args.foreground
+        changed = True
+
+    if args.dock_style is not None:
+        cfg["dock_style"] = args.dock_style
+        changed = True
+    elif args.dock_transparent is not None:
+        want_transp = toggle_value(cfg["dock_style"] == "transparent", args.dock_transparent)
+        cfg["dock_style"] = "transparent" if want_transp else "auto"
+        changed = True
+
+    apply_menu_glass = False
+    if args.menu_style is not None:
+        cfg["menu_popup_style"] = "auto" if args.menu_style == "transparent" else args.menu_style
+        changed = True
+        apply_menu_glass = True
+
+    plasma_h = None
+    plasma_mag = None
+    if args.dock_height is not None:
+        cfg["dock_height"] = 0 if args.dock_height <= 0 else max(44, min(140, args.dock_height))
+        if cfg["dock_height"] > 0:
+            plasma_h = cfg["dock_height"]
+        changed = True
+
+    if args.dock_icon_size is not None:
+        cfg["dock_icon_size"] = 0 if args.dock_icon_size <= 0 else max(28, min(128, args.dock_icon_size))
+        changed = True
+
+    if args.dock_spacing is not None:
+        cfg["dock_spacing"] = -1 if args.dock_spacing < 0 else max(0, min(32, args.dock_spacing))
+        changed = True
+
+    if args.dock_width_pad is not None:
+        cfg["dock_width_padding"] = -1 if args.dock_width_pad < 0 else max(0, min(80, args.dock_width_pad))
+        changed = True
+
+    if args.dock_magnification is not None:
+        plasma_mag = 150 if args.dock_magnification <= 0 else max(100, min(250, args.dock_magnification))
+        cfg["dock_magnification"] = 0
+        changed = True
+
+    if args.dock_hover_expand is not None:
+        cfg["dock_hover_expand"] = toggle_value(cfg["dock_hover_expand"], args.dock_hover_expand)
+        changed = True
+
+    if changed:
+        save_config(cfg)
+        if plasma_h is not None or plasma_mag is not None:
+            sync_plasma_dock(plasma_h, plasma_mag)
+        if apply_menu_glass:
+            state_dir = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            source_rec = state_dir / "mac-tahoe-liquid-kde/settings-source"
+            settings_script = None
+            if source_rec.is_file():
+                candidate = Path(source_rec.read_text(encoding="utf-8").strip()) / "src/scripts/personalization_settings.py"
+                if candidate.is_file():
+                    settings_script = candidate
+            if settings_script is not None:
+                subprocess.run([sys.executable, str(settings_script), "--menu-style", cfg["menu_popup_style"]], check=False)
+            elif (Path.home() / ".local/bin/mac-tahoe-settings").is_file():
+                subprocess.run([str(Path.home() / ".local/bin/mac-tahoe-settings"), "--menu-style", cfg["menu_popup_style"]], check=False)
+        notify_menubar()
+
+    if args.appearance is not None:
+        switch_bin = Path.home() / ".local/bin/mac-tahoe-theme-switch"
+        if switch_bin.is_file():
+            subprocess.run([str(switch_bin), args.appearance], check=False)
+        notify_menubar()
+
+    if args.status or not any((
+        args.show_background, args.reduce_transparency, args.increase_contrast,
+        args.liquid_glass, args.foreground, args.menu_style, args.dock_style, args.dock_transparent,
+        args.dock_height is not None, args.dock_icon_size is not None,
+        args.dock_spacing is not None, args.dock_width_pad is not None,
+        args.dock_magnification is not None, args.dock_hover_expand is not None,
+        args.appearance,
+    )):
+        rt = runtime_status_path()
+        if rt.is_file():
+            print(rt.read_text().strip())
+        else:
+            print(json.dumps(cfg, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

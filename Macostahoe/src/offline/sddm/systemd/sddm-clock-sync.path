@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch KDE Lock Screen config for clock & wallpaper changes
+
+[Path]
+PathChanged=%h/.config/kscreenlockerrc
+TriggerLimitIntervalSec=5s
+TriggerLimitBurst=5
+Unit=sddm-clock-sync.service
+
+[Install]
+WantedBy=graphical-session.target

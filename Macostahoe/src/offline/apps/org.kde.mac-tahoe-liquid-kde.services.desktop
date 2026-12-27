@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Service & Startup Manager
+GenericName=Background Service & RAM Manager
+Comment=Enable or disable system services, user services, and startup apps
+Icon=utilities-system-monitor
+Exec=liquid-service-manager
+Terminal=false
+Categories=System;
+Keywords=services;systemd;startup;ram;cpu;memory;autostart;
+StartupNotify=true

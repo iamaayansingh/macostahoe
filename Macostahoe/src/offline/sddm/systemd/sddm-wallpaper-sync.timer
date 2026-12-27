@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic check to sync slideshow/dynamic Plasma wallpaper to SDDM
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=2min
+Unit=sddm-wallpaper-sync.service
+
+[Install]
+WantedBy=timers.target
