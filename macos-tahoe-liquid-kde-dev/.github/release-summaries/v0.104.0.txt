@@ -1,1 +1,0 @@
-Choose a static boot icon, open KDE System Settings from General, and switch the Apple menu between themed and KDE settings during setup or later.

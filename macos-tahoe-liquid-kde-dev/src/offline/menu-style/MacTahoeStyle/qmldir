@@ -1,5 +1,0 @@
-module MacTahoeStyle
-import org.kde.desktop auto
-Slider 1.0 Slider.qml
-Switch 1.0 Switch.qml
-SwitchDelegate 1.0 SwitchDelegate.qml

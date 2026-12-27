@@ -1,1 +1,0 @@
-Keep the Tahoe Dock appearance and use a smaller Dock with an adaptive Finder in Golden Gate.

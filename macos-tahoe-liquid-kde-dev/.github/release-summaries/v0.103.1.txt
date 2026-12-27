@@ -1,1 +1,0 @@
-Appearance controls stay in place while switching modes. The Dock demo shows the full color cycle.
