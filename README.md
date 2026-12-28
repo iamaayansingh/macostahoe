@@ -9,7 +9,7 @@
 -->
 
 <p align="center">
-  <img src="assets/logo.png" alt="Macostahoe project logo" width="190">
+  <img src="assets/logo.gif" alt="Macostahoe project logo" width="190">
 </p>
 
 <h1 align="center">macOS Tahoe Shell for KDE Linux</h1>
