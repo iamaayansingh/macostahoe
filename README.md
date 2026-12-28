@@ -12,7 +12,7 @@
   <img src="assets/logo.gif" alt="Macostahoe project logo" width="190">
 </p>
 
-<h1 align="center">macOS Tahoe Shell for KDE Linux</h1>
+<h1 align="center">MacOS Tahoe Shell for KDE Linux</h1>
 
 <p align="center">
   <strong>A Liquid Glass-inspired desktop experience for KDE Plasma.</strong><br>
