@@ -5,6 +5,7 @@
 # A REWRITE BASED ON THIS IMPLEMENTATION STILL DRAWS ON TAHOE. CREDIT THE SOURCE.
 
 from localization import feature_label, tr
+import copy
 import functools
 import gzip
 from http.client import IncompleteRead
@@ -171,7 +172,9 @@ Options:
     --reset-wallpapers Let timed theme changes manage the background again
                        and apply the bundled wallpaper once
     --pc-profile       Apply the complete preconfigured Tahoe desktop profile
-    --repair           Check missing components and reset desktop/layout to normal
+    --audit            Show % match vs main profile and list missing/drifted items
+    --check-repair     Alias for --audit
+    --repair           Dynamically check missing/drifted items and repair them to match main
   Persistence:
     --save             Save current flags to features.json
     --reset            Reset features.json to all-true defaults
@@ -306,6 +309,8 @@ class ParsedArgs:
         self.reset_wallpapers = False
         self.pc_profile = False
         self.repair = False
+        self.audit_only = False
+        self.json_output = False
         self.cli_overrides: dict[str, bool] = {}
         self.oled_interval: int | None = None
         self.oled_max_shift: int | None = None
@@ -368,11 +373,13 @@ def parse_args(argv: list[str]) -> ParsedArgs:
             p.reset_wallpapers = True
         elif arg == "--pc-profile":
             p.pc_profile = True
+        elif arg in ("--audit", "--check-repair"):
+            p.audit_only = True
+        elif arg == "--json":
+            p.json_output = True
         elif arg == "--repair":
             p.repair = True
             p.pc_profile = True
-            p.do_reset = True
-            p.reset_wallpapers = True
         elif arg == "--no-grub-modify":
             # Read by the plymouth step: print manual instructions
             # instead of editing /etc/default/grub.
@@ -1319,10 +1326,14 @@ def _run_install_body(feat: dict[str, object]) -> int:
         if result == 0:
             from settings_launcher import record_installed_version
             record_installed_version(REPO_ROOT, read_version())
-            reclaimed = cleanup()
-            if reclaimed:
-                note(tr("Removed {size} MiB of temporary compiler objects.",
-                        size=f"{reclaimed / 1024**2:.1f}"))
+            # Keep incremental C++ build cache by default so repair/flag retries
+            # do not force an 8-10 minute full rebuild; prune when requested via
+            # MTTKDE_PRUNE_BUILD=1 or `./installer --free-space`.
+            if os.environ.get("MTTKDE_PRUNE_BUILD") == "1":
+                reclaimed = cleanup()
+                if reclaimed:
+                    note(tr("Removed {size} MiB of temporary compiler objects.",
+                            size=f"{reclaimed / 1024**2:.1f}"))
         return result
 
 
@@ -1491,6 +1502,8 @@ def _run_install_steps(feat: dict[str, object]) -> int:
         ):
             run_phase("layout", "apply_pc_profile_extras")
         run_phase("theme_switch", "start_schedule")
+        if (feat.get("sddm", True) or (feat.get("wallpapers", True) and (Path.home() / ".local/bin/sddm-wallpaper-sync").is_file())) and step_exists("sddm"):
+            run_phase("sddm", "sync_lockscreen_and_sddm")
         if not keep_layout and (feat.get("layout", True) or _layout_is_installed()):
             run_phase("layout", "verify_installed_dock" if feat.get("layout", True) else "verify_dock_glass")
         if feat.get("acrylic_glass", True):
@@ -1673,6 +1686,15 @@ def run_install(argv: list[str],
         return 0
     if parsed.check_update:
         return 1 if check_for_updates(verbose=True) else 0
+    if getattr(parsed, "audit_only", False):
+        from dynamic_repair import audit_installation
+        report = audit_installation()
+        if getattr(parsed, "json_output", False):
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            for line in report.summary_lines():
+                print(line)
+        return 0
 
     # Root required: .so and QML drops go into the qmake6-reported Qt6
     # dirs; user paths aren't discoverable.
@@ -1698,8 +1720,10 @@ def run_install(argv: list[str],
         preference = saved_appearance()
     if preference:
         parsed.theme_mode = preference
+    is_repair = bool(getattr(parsed, "repair", False))
+    repair_report = None
     if wizard is not None:
-        if parsed.repair:
+        if is_repair:
             wizard["reset_layout"] = True
             wizard["panel"] = True
             wizard["dock"] = True
@@ -1712,22 +1736,36 @@ def run_install(argv: list[str],
         feat = features(wizard, DEFAULT_FEATURES, existing_install=existing_install)
         if preference:
             feat["theme_mode"] = preference
-        if parsed.repair:
-            feat["layout"] = True
-            feat["sddm"] = True
-            feat["wallpapers"] = True
-            feat["plasmoids"] = True
-            feat["nautilus"] = True
-            feat["apps"] = True
-            feat["_reset_wallpapers"] = True
+        if is_repair:
+            from dynamic_repair import audit_installation, build_repair_features
+            os.environ["MTTKDE_PC_PROFILE"] = "1"
+            repair_report = audit_installation()
+            if not parsed.only_mode and not parsed.cli_overrides:
+                feat = build_repair_features(
+                    repair_report, feat, all_features=ALL_FEATURES, force_all=parsed.do_reset
+                )
+        if parsed.only_mode or parsed.cli_overrides:
+            filtered = copy.copy(parsed)
+            filtered.do_reset = False
+            filtered.do_save = False
+            feat = apply_overrides(feat, filtered)
         os.environ["MTTKDE_WIZARD_OPTIONS"] = json.dumps(wizard)
-        feat["_preserve_layout"] = not wizard["reset_layout"] and not parsed.repair
+        feat["_preserve_layout"] = not bool(feat.get("layout")) if is_repair else not wizard["reset_layout"]
     else:
         feat = apply_overrides({} if parsed.do_reset else load_features(), parsed)
-        preserve = not default_layout_reset(existing_install) and "layout" not in parsed.cli_overrides
-        if preserve:
-            feat["layout"] = False
-        feat["_preserve_layout"] = preserve or parsed.cli_overrides.get("layout") is False
+        if is_repair:
+            from dynamic_repair import audit_installation, build_repair_features
+            os.environ["MTTKDE_PC_PROFILE"] = "1"
+            repair_report = audit_installation()
+            if not parsed.only_mode and not parsed.cli_overrides:
+                feat = build_repair_features(
+                    repair_report, feat, all_features=ALL_FEATURES, force_all=parsed.do_reset
+                )
+        else:
+            preserve = not default_layout_reset(existing_install) and "layout" not in parsed.cli_overrides
+            if preserve:
+                feat["layout"] = False
+            feat["_preserve_layout"] = preserve or parsed.cli_overrides.get("layout") is False
     feat["_existing_install"] = existing_install
     export_env(feat)
 
@@ -1778,6 +1816,10 @@ def run_install(argv: list[str],
             from utils import qdbus_cmd
             tracker.install_context["panels_before"] = panel_inventory(qdbus_cmd(), run_user)
         try:
+            if repair_report is not None:
+                step("Dynamic Profile Audit")
+                for line in repair_report.summary_lines():
+                    info(line)
             with tracker.track_components():
                 rc = _run_install_body(feat)
         finally:
@@ -1798,6 +1840,11 @@ def run_install(argv: list[str],
 
         check_cancelled()
         if rc == 0:
+            if repair_report is not None:
+                from dynamic_repair import audit_installation
+                post = audit_installation()
+                ok(tr("Post-repair main profile match: {match}% ({change}% remaining)",
+                      match=post.match_percent, change=post.change_percent))
             _print_done("installed")
             tracker.mark_completed()
         return rc

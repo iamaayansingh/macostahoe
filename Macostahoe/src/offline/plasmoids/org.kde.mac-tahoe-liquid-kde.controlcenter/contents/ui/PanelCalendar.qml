@@ -74,7 +74,7 @@ Item {
         parent: calendar.clock
         property var settings: calendar.appearance
         property bool wallpaperTint: calendar.wallpaperTint
-        readonly property bool ready: status === Loader.Ready && item.clockValid
+        readonly property bool ready: status === Loader.Ready && Boolean(item?.clockValid)
         visible: ready
         anchors.centerIn: parent
         anchors.alignWhenCentered: false
@@ -90,19 +90,19 @@ Item {
     Binding {
         target: calendar.face
         property: "opacity"
-        when: themedFace.ready
+        when: themedFace.ready && Boolean(calendar.face)
         value: 0
     }
     Binding {
         target: calendar.face
         property: "Layout.minimumWidth"
-        when: themedFace.ready
+        when: themedFace.ready && Boolean(calendar.face)
         value: Math.ceil(themedFace.implicitWidth)
     }
     Binding {
         target: calendar.face
         property: "Layout.maximumWidth"
-        when: themedFace.ready
+        when: themedFace.ready && Boolean(calendar.face)
         value: Math.ceil(themedFace.implicitWidth)
     }
 

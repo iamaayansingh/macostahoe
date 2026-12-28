@@ -69,6 +69,14 @@
 
 This project customizes the look and feel of your KDE desktop on Linux. It does not include or connect to Apple services. If you need Apple services, [shop directly with Apple](https://www.apple.com/store).
 
+> [!CAUTION]
+> **Rolling Release Philosophy**
+> Experimental. Receives daily updates. Updates may break compatibility. Avoid production systems; [report issues here](https://github.com/iamaayansingh/macostahoe/issues/new).
+>
+> **Development status — about 70% complete.** We expect to finish in a few weeks. In the meantime, you may encounter bugs, and some parts of the desktop still look or behave differently from macOS.
+>
+> **PRs welcome!** If a bug keeps happening on your setup, please send a pull request with your fix. It could help others even if we can’t reproduce it here.
+
 <br>
 
 ### Demo
@@ -209,7 +217,7 @@ Thanks to everyone who contributed code or reported issues across Tahoe and Gold
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

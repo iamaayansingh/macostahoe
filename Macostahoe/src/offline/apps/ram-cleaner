@@ -965,7 +965,7 @@ def _run_root_force_purge(dry_run=False):
             f"st=$(systemctl is-enabled {q} 2>/dev/null || true); "
             f"case \"$st\" in enabled|enabled-runtime|indirect) systemctl mask --now {q} 2>/dev/null || true;; esac"
         )
-    cmds.append("pkill -9 -f sddm-greeter 2>/dev/null || true")
+    cmds.append("pkill -9 -x sddm-greeter 2>/dev/null || true")
     cmds.append("journalctl --vacuum-size=20M >/dev/null 2>&1 || true")
     cmds.append("sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true")
     script = "; ".join(cmds)
@@ -1143,7 +1143,7 @@ def terminate_candidate(candidate, dry_run=False):
                 pass
         
         # In case there are child/zombie greeter processes
-        subprocess.run(["sudo", "pkill", "-9", "-f", "sddm-greeter"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["sudo", "pkill", "-9", "-x", "sddm-greeter"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.3)
 
         # Verify if PIDs actually died

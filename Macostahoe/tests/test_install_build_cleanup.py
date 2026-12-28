@@ -39,6 +39,7 @@ def test_real_build_install_cleanup_and_reinstall(tmp_path, monkeypatch, sandbox
             raise KeyboardInterrupt
         return int(outcome == 'failure')
 
+    monkeypatch.setenv('MTTKDE_PRUNE_BUILD', '1')
     monkeypatch.setattr(cli, '_run_install_steps', install)
     if outcome == 'cancel':
         with pytest.raises(KeyboardInterrupt):
@@ -101,8 +102,12 @@ def test_previous_successful_build_cleaned_when_component_reused(tmp_path, monke
     assert native.cmake_build(source, build, 'previous installation')
     assert list(build.rglob('*.o'))
     before = hashlib.sha256((build / 'probe').read_bytes()).hexdigest()
-    # The current transaction reuses installed payloads, never calling cmake_build.
+    # By default incremental build cache is preserved across normal installs.
     monkeypatch.setattr(cli, '_run_install_steps', lambda _: outcome)
+    assert cli._run_install_body({}) == outcome
+    assert list(build.rglob('*.o'))
+    # With MTTKDE_PRUNE_BUILD=1 (or --free-space), successful installs prune .o files.
+    monkeypatch.setenv('MTTKDE_PRUNE_BUILD', '1')
     assert cli._run_install_body({}) == outcome
     assert bool(list(build.rglob('*.o'))) == bool(outcome)
     assert hashlib.sha256((build / 'probe').read_bytes()).hexdigest() == before

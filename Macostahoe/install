@@ -18,6 +18,11 @@ if sys.argv[1:] == ["--free-space"]:
     from repository_maintenance import main
     raise SystemExit(main([]))
 
+if any(flag in sys.argv[1:] for flag in ("--audit", "--check-repair")):
+    sys.path.insert(0, str(REPO / "src" / "scripts"))
+    from installer_backend import main as backend_main
+    raise SystemExit(backend_main(["install", *sys.argv[1:]]))
+
 if any(flag in sys.argv[1:] for flag in ("--pc-profile", "--repair")):
     if os.geteuid() != 0 and shutil.which("sudo"):
         os.execvp("sudo", ["sudo", "-E", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])

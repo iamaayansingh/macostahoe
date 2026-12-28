@@ -18,10 +18,10 @@ Item {
     id: strip
     required property Item tray
     required property Item stockArrow
-    readonly property GridView grid: tray.hiddenLayout
+    readonly property GridView grid: tray?.hiddenLayout ?? null
     property bool revealed: false
 
-    parent: stockArrow.parent
+    parent: stockArrow?.parent ?? null
     Layout.row: 0
     Layout.column: 1
     Layout.fillHeight: true
@@ -33,27 +33,27 @@ Item {
     // The tray shortcut and the Back action can request the old overview.
     // Allow native applet details to open, and route overview requests here.
     function routeOverview() {
-        const state = tray.systemTrayState;
-        if (state.expanded && !state.activeApplet) {
+        const state = tray?.systemTrayState ?? null;
+        if (state && state.expanded && !state.activeApplet) {
             state.expanded = false;
             revealed = true;
         }
     }
     Connections {
-        target: strip.tray.systemTrayState
+        target: strip.tray?.systemTrayState ?? null
         function onExpandedChanged() { Qt.callLater(strip.routeOverview); }
         function onActiveAppletChanged() { Qt.callLater(strip.routeOverview); }
     }
 
-    Binding { target: strip.stockArrow; property: "visible"; value: false }
+    Binding { target: strip.stockArrow; property: "visible"; when: Boolean(strip.stockArrow); value: false }
     // Reuse Plasma's delegate and status model. Keep a single delegate per
     // applet so its native click, scroll and context actions stay attached.
     ListModel { id: emptyModel }
-    Binding { target: strip.grid; property: "model"; value: emptyModel }
-    Binding { target: strip.grid; property: "cellWidth"; value: strip.tray.visibleLayout.cellWidth }
-    Binding { target: strip.grid; property: "cellHeight"; value: Math.max(1, strip.height) }
+    Binding { target: strip.grid; property: "model"; when: Boolean(strip.grid); value: emptyModel }
+    Binding { target: strip.grid; property: "cellWidth"; when: Boolean(strip.grid && strip.tray?.visibleLayout); value: strip.tray?.visibleLayout?.cellWidth ?? 24 }
+    Binding { target: strip.grid; property: "cellHeight"; when: Boolean(strip.grid); value: Math.max(1, strip.height) }
     Instantiator {
-        model: (icons.contentItem.children ?? []).filter(child => child.item?.iconContainer).map(child => child.item)
+        model: (icons.contentItem?.children ?? []).filter(child => child.item?.iconContainer).map(child => child.item)
         delegate: QtObject {
             id: slot
             required property Item modelData
@@ -65,9 +65,9 @@ Item {
                 notifier: slot.modelData.model?.itemType === "StatusNotifier"
             }
             property Binding labelVisibility: Binding { target: slot.label; property: "visible"; when: !!slot.label; value: false }
-            property Binding padding: Binding { target: slot.layout; property: "anchors.margins"; value: 0 }
-            property Binding iconWidth: Binding { target: slot.icon; property: "implicitWidth"; value: strip.tray.itemSize }
-            property Binding iconHeight: Binding { target: slot.icon; property: "implicitHeight"; value: strip.tray.itemSize }
+            property Binding padding: Binding { target: slot.layout; property: "anchors.margins"; when: Boolean(slot.layout); value: 0 }
+            property Binding iconWidth: Binding { target: slot.icon; property: "implicitWidth"; when: Boolean(slot.icon && strip.tray); value: strip.tray?.itemSize ?? 16 }
+            property Binding iconHeight: Binding { target: slot.icon; property: "implicitHeight"; when: Boolean(slot.icon && strip.tray); value: strip.tray?.itemSize ?? 16 }
             property Binding tooltip: Binding { target: slot.modelData; property: "mainText"; value: slot.modelData.text }
         }
     }
@@ -85,12 +85,12 @@ Item {
             Layout.fillHeight: true
             Layout.preferredWidth: Math.min(count * cellWidth, strip.Screen.width / 3)
             flow: GridView.TopToBottom
-            cellWidth: strip.grid.cellWidth
-            cellHeight: strip.grid.cellHeight
+            cellWidth: strip.grid?.cellWidth ?? 24
+            cellHeight: strip.grid?.cellHeight ?? 24
             boundsBehavior: Flickable.StopAtBounds
             clip: true
-            model: strip.tray.hiddenModel
-            delegate: strip.grid.delegate
+            model: strip.tray?.hiddenModel ?? null
+            delegate: strip.grid?.delegate ?? null
         }
 
         QQC.ToolButton {

@@ -207,7 +207,7 @@ Code-medewerkers en journalisten in Tahoe en Golden Gate:
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

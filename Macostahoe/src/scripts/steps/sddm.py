@@ -14,6 +14,8 @@ from steps._helpers import (
     DATA_HOME,
     HOME,
     _as_root,
+    cleanup_plasma_shell_override,
+    ensure_complete_plasma_shell_package,
     info,
     kw_write,
     offline,
@@ -145,6 +147,7 @@ def _install_lockscreen() -> None:
     src = offline("lockscreen")
     if not src.is_dir():
         return
+    ensure_complete_plasma_shell_package(DATA_HOME)
     LOCKSCREEN_DEST.mkdir(parents=True, exist_ok=True)
     copied = 0
     for item in src.rglob("*"):
@@ -202,12 +205,65 @@ def _install_sddm_sync_helpers() -> None:
             if cmd := user_service_manager_command("enable", "--now", active_unit):
                 run_user(cmd, check=False, capture_output=True)
 
-        # Perform immediate initial sync so login screen = lock screen = active desktop wallpaper.
-        for script_name in ("sddm-wallpaper-sync", "sddm-clock-sync"):
-            script = bin_dir / script_name
-            if script.is_file():
-                run_user([sys.executable, str(script)], check=False, capture_output=True, timeout=15)
+        sync_lockscreen_and_sddm()
         ok(tr("Lock Screen & SDDM Login Screen sync enabled"))
+
+
+def sync_lockscreen_and_sddm() -> None:
+    """Sync the active desktop wallpaper and clock settings to Lock Screen (kscreenlockerrc) and SDDM."""
+    if HOME != Path.home():
+        return
+    import json
+
+    bin_dir = HOME / ".local/bin"
+    for script_name in ("sddm-wallpaper-sync", "sddm-clock-sync"):
+        script = bin_dir / script_name
+        if script.is_file():
+            run_user([sys.executable, str(script)], check=False, capture_output=True, timeout=15)
+
+    wp_path: Path | None = None
+    state_file = HOME / ".local/state/sddm-wallpaper-sync/state.json"
+    try:
+        if state_file.is_file():
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+            if state.get("kind") == "file":
+                candidate = Path(state.get("path", ""))
+                if candidate.is_file():
+                    wp_path = candidate
+    except (OSError, ValueError):
+        wp_path = None
+    if wp_path is None:
+        fallback = HOME / ".local/share/sddm-wallpaper/current"
+        if fallback.is_file():
+            wp_path = fallback
+
+    if wp_path is not None:
+        kw_write("--file", "kscreenlockerrc", "--group", "Greeter", "--key", "WallpaperPlugin", "org.kde.image")
+        kw_write(
+            "--file", "kscreenlockerrc",
+            "--group", "Greeter", "--group", "Wallpaper", "--group", "org.kde.image", "--group", "General",
+            "--key", "Image", str(wp_path),
+        )
+        system_target = SDDM_SHARED_DIR / "current"
+        if _can_write_system(SDDM_SHARED_DIR) and not system_target.is_file():
+            try:
+                data = wp_path.read_bytes()
+                if _is_root_capable():
+                    with _as_root():
+                        SDDM_SHARED_DIR.mkdir(parents=True, exist_ok=True)
+                        SDDM_SHARED_DIR.chmod(0o755)
+                        tmp = system_target.with_name("current.mttkde-tmp")
+                        tmp.write_bytes(data)
+                        tmp.chmod(0o644)
+                        os.replace(tmp, system_target)
+                else:
+                    SDDM_SHARED_DIR.mkdir(parents=True, exist_ok=True)
+                    tmp = system_target.with_name("current.mttkde-tmp")
+                    tmp.write_bytes(data)
+                    tmp.chmod(0o644)
+                    os.replace(tmp, system_target)
+            except OSError:
+                pass
 
 
 def install() -> None:
@@ -249,6 +305,7 @@ def uninstall() -> None:
     if (LOCKSCREEN_DEST / "LockScreenUi.qml").is_file() or (LOCKSCREEN_DEST / "TahoeClock.qml").is_file():
         shutil.rmtree(LOCKSCREEN_DEST, ignore_errors=True)
         ok(tr("Lock Screen override removed"))
+    cleanup_plasma_shell_override(DATA_HOME)
 
     if shutil.which("kwriteconfig6"):
         for key in ("timeColor", "timeFontStyle", "timeFrost", "timeOpacity"):

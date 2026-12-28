@@ -207,7 +207,7 @@ Colaboradores de código e pessoas que relatam problemas no Tahoe e Golden Gate:
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

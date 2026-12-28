@@ -682,7 +682,7 @@ def optimize_idle_memory(*, include_root: bool = False) -> tuple[bool, str]:
                 "pkexec",
                 "sh",
                 "-c",
-                "pkill -f sddm-greeter || true; sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory",
+                "pkill -x sddm-greeter || true; sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory",
             ],
             capture_output=True,
             text=True,

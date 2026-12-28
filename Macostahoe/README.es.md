@@ -207,7 +207,7 @@ Colaboradores de código y personas que informan de errores en Tahoe y Golden Ga
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

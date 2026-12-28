@@ -437,7 +437,10 @@ def _restore_unit(unit: str, original: dict[str, str]) -> bool:
         verb = "enable" if original["enabled"] == "enabled" else "disable"
         subprocess.run(["systemctl", "--user", verb, unit],
                        check=False, capture_output=True, timeout=10)
-    if now.get("active") != original.get("active"):
+    # Oneshot timer-triggered .service units ("static") legitimately transition
+    # between inactive/activating when the user's background timer fires mid-run.
+    oneshot_service = unit.endswith(".service") and original.get("enabled") == "static"
+    if not oneshot_service and now.get("active") != original.get("active"):
         drifted = True
         verb = "start" if original["active"] == "active" else "stop"
         subprocess.run(["systemctl", "--user", verb, unit],

@@ -1494,6 +1494,25 @@ Region BlurEffect::blurRegion(EffectWindow* w) const
 
         if (content.has_value()) {
             if (content->isEmpty()) {
+                bool isTahoeDock = w->isDock() && w->caption() == QStringLiteral("mttkde-dock");
+                if (w->isDock() && !isTahoeDock) {
+                    const QRect bounds = w->frameGeometry().toRect();
+                    for (const auto &dock : m_dockWindows) {
+                        if (dock.first == w->window()->pid()
+                            && std::abs(dock.second.x() - bounds.x()) <= 2
+                            && std::abs(dock.second.y() - bounds.y()) <= 2
+                            && std::abs(dock.second.width() - bounds.width()) <= 2
+                            && std::abs(dock.second.height() - bounds.height()) <= 2) {
+                            isTahoeDock = true;
+                            break;
+                        }
+                    }
+                }
+                if (isTahoeDock) {
+                    // Never fall back to blurring the Dock's full host geometry
+                    // (including hover headroom/side margins) on an empty blur hint.
+                    return {};
+                }
                 // Empty optional → "blur everything inside the content rect".
                 region = Rect(w->contentsRect().toRect());
             } else if (w->decoration()) {

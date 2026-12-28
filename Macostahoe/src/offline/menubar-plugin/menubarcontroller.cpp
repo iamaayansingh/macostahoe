@@ -11,6 +11,7 @@
 #include <QDBusReply>
 #include <QDateTime>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -139,6 +140,7 @@ QJsonObject dockMaterialPreset(const QString &style)
             {QStringLiteral("Saturation"), 1.12},
             {QStringLiteral("HighlightStrength"), 0.10},
             {QStringLiteral("HighlightWidth"), 4.0},
+            {QStringLiteral("EdgeLensDepth"), 55},
             {QStringLiteral("MagnifyGlassStrength"), 0.08},
             {QStringLiteral("RefractionWidth"), 14.0},
             {QStringLiteral("RgbDriftStrength"), 1.2},
@@ -161,6 +163,7 @@ QJsonObject dockMaterialPreset(const QString &style)
         {QStringLiteral("Saturation"), 1.18},
         {QStringLiteral("HighlightStrength"), 0.18},
         {QStringLiteral("HighlightWidth"), 3.2},
+        {QStringLiteral("EdgeLensDepth"), 55},
         {QStringLiteral("MagnifyGlassStrength"), 0.195},
         {QStringLiteral("RefractionWidth"), 26.0},
         {QStringLiteral("RgbDriftStrength"), 3.2},
@@ -229,6 +232,13 @@ MenuBarController::MenuBarController(QObject *parent)
             QStringLiteral("evaluateScript"));
         msg << script;
         QDBusConnection::sessionBus().asyncCall(msg);
+    });
+
+    m_dockMaskSyncTimer.setSingleShot(true);
+    m_dockMaskSyncTimer.setInterval(50);
+    connect(&m_dockMaskSyncTimer, &QTimer::timeout, this, [this] {
+        m_lastDockBlurRegion = QRegion();
+        syncDockGlassMask();
     });
 
     QDir().mkpath(stateDir());
@@ -322,19 +332,68 @@ void MenuBarController::registerDockWindow(QQuickWindow *window)
         return;
     }
     if (m_dockWindow) {
+        m_dockWindow->removeEventFilter(this);
         disconnect(m_dockWindow, nullptr, this, nullptr);
     }
     m_dockWindow = window;
     m_lastDockBlurRegion = QRegion();
     m_lastDockInputMask = QRegion();
     if (m_dockWindow) {
+        m_dockWindow->installEventFilter(this);
         connect(m_dockWindow, &QWindow::widthChanged, this, &MenuBarController::applyDockBlur);
         connect(m_dockWindow, &QWindow::heightChanged, this, &MenuBarController::applyDockBlur);
         connect(m_dockWindow, &QWindow::visibleChanged, this, &MenuBarController::applyDockBlur);
+        connect(m_dockWindow, &QWindow::windowStateChanged, this, &MenuBarController::applyDockBlur);
         connect(m_dockWindow, &QWindow::screenChanged, this, &MenuBarController::stateChanged);
         connect(m_dockWindow, &QQuickWindow::afterAnimating, this, &MenuBarController::syncDockGlassMask);
         applyDockBlur();
         Q_EMIT stateChanged();
+    }
+}
+
+bool MenuBarController::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_dockWindow && m_dockWindow && m_dockGlassItem) {
+        switch (event->type()) {
+        case QEvent::Show:
+        case QEvent::Expose:
+        case QEvent::Resize:
+        case QEvent::Move:
+        case QEvent::WindowStateChange:
+            m_dockMaskSyncTimer.start();
+            break;
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+QRegion MenuBarController::mapMaskToItem(QQuickItem *source, QQuickItem *target) const
+{
+    if (!source || !target) {
+        return QRegion(0, 0, 1, 1);
+    }
+    const QSize sz = source->size().toSize();
+    if (sz.isEmpty()) {
+        return QRegion(0, 0, 1, 1);
+    }
+    const QPoint offset = source->mapToItem(target, QPointF(0.0, 0.0)).toPoint();
+    const QRegion mask = source->property("mask").value<QRegion>();
+    QRegion mapped = mask.isEmpty()
+        ? QRegion(0, 0, sz.width(), sz.height())
+        : (mask & QRegion(0, 0, sz.width(), sz.height()));
+    mapped.translate(offset);
+    return mapped.isEmpty() ? QRegion(0, 0, 1, 1) : mapped;
+}
+
+void MenuBarController::resyncDockGlass()
+{
+    m_lastDockBlurRegion = QRegion();
+    syncDockGlassMask();
+    if (m_dockWindow) {
+        m_dockMaskSyncTimer.start();
+        m_dockWindow->requestUpdate();
     }
 }
 
@@ -392,7 +451,7 @@ void MenuBarController::syncDockGlassMask()
         blurRegion = QRegion(sceneRect);
     }
 
-    const bool wantBlur = (m_dockStyle != QStringLiteral("transparent"));
+    const bool wantBlur = (m_dockStyle != QStringLiteral("transparent")) && !blurRegion.isEmpty();
     const QRegion targetBlur = wantBlur ? blurRegion : QRegion();
     if (wantBlur != m_lastDockBlurEnabled || targetBlur != m_lastDockBlurRegion) {
         m_lastDockBlurEnabled = wantBlur;
@@ -513,6 +572,7 @@ void MenuBarController::applyDockBlur()
         m_lastDockBlurRegion = QRegion();
         m_lastDockInputMask = QRegion();
         syncDockGlassMask();
+        m_dockMaskSyncTimer.start();
         m_dockWindow->requestUpdate();
         return;
     }

@@ -97,6 +97,9 @@ def test_install_copies_taskmanager_runtime_package(tmp_path, monkeypatch):
 
     fake_plugins, fake_qml = _stub_qt6_paths(monkeypatch, tmp_path)
     monkeypatch.setattr(plasmoids, "HOME", home)
+    monkeypatch.setattr(plasmoids, "DATA_HOME", home / ".local/share")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / ".local/share"))
     monkeypatch.setattr(plasmoids, "SRC_DIR", src)
     monkeypatch.setattr(plasmoids, "DEST_DIR", dest)
     monkeypatch.setattr(plasmoids, "TASKMANAGER_SRC", taskmanager)
@@ -110,6 +113,13 @@ def test_install_copies_taskmanager_runtime_package(tmp_path, monkeypatch):
         tmp_path / "fake-user-lib/no-such-taskmanager.so",
     )
 
+    stale_override_so = (
+        home / ".local/share/mac-tahoe-liquid-kde/qt6-plugins"
+        / "plasma/applets/org.kde.mac.tahoe.liquid.taskmanager.so"
+    )
+    stale_override_so.parent.mkdir(parents=True, exist_ok=True)
+    stale_override_so.write_bytes(b"stale")
+
     _stub_sudo_helpers(monkeypatch)
 
     failures = []
@@ -118,6 +128,7 @@ def test_install_copies_taskmanager_runtime_package(tmp_path, monkeypatch):
     spacing_calls = []
     monkeypatch.setattr(plasmoids, "qdbus_call", lambda *args: spacing_calls.append(args))
     plasmoids.install()
+    assert not stale_override_so.exists()
     assert spacing_calls == [("org.kde.plasmashell", "/PlasmaShell",
         "org.kde.PlasmaShell.evaluateScript", plasmoids.offline("layouts/dock-spacing.js").read_text())]
 
@@ -182,7 +193,7 @@ def test_taskmanager_build_artifacts_match_install_sources():
     assert '"plasma_applet_org.kde.mac.tahoe.liquid.taskmanager"' in appearance_qml
     assert '"Hover magnification:")' in appearance_qml
     assert "from: 100" in appearance_qml
-    assert "to: 150" in appearance_qml
+    assert "to: 250" in appearance_qml
 
 
 def test_taskmanager_badge_count_checks_full_int_range(repo):
@@ -205,6 +216,10 @@ def test_uninstall_preserves_user_overrides_of_upstream_plasmoid_ids(
         directory.mkdir(parents=True)
         (directory / "marker").write_text("keep" if "plasma." in directory.name else "remove")
 
+    monkeypatch.setattr(plasmoids, "HOME", tmp_path)
+    monkeypatch.setattr(plasmoids, "DATA_HOME", tmp_path / "data")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setattr(plasmoids, "DEST_DIR", dest)
     monkeypatch.setattr(
         plasmoids, "LEGACY_TASKMANAGER_USER_SO",

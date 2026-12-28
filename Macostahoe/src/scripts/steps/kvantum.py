@@ -355,11 +355,23 @@ def _install_menubar_plugin(override_root: Path) -> None:
         return
     override_root.mkdir(parents=True, exist_ok=True)
     bdir = build_dir("menubar-plugin")
+    cache = bdir / "CMakeCache.txt"
+    if cache.is_file():
+        expected_src = f"CMAKE_HOME_DIRECTORY:INTERNAL={plugin_src.resolve()}"
+        if expected_src not in cache.read_text(encoding="utf-8", errors="ignore").splitlines():
+            shutil.rmtree(bdir, ignore_errors=True)
     bdir.mkdir(parents=True, exist_ok=True)
     cfg = run_user(
         ["cmake", "-B", str(bdir), "-S", str(plugin_src), f"-DOVERRIDES_DIR={override_root}"],
         check=False, capture_output=True, text=True, timeout=60,
     )
+    if cfg.returncode != 0:
+        shutil.rmtree(bdir, ignore_errors=True)
+        bdir.mkdir(parents=True, exist_ok=True)
+        cfg = run_user(
+            ["cmake", "-B", str(bdir), "-S", str(plugin_src), f"-DOVERRIDES_DIR={override_root}"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
     if cfg.returncode != 0:
         warn(tr("Menu bar QML plugin cmake configure skipped"))
         return

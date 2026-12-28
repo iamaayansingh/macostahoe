@@ -64,11 +64,13 @@ Gio.Resource.load('/usr/share/sushi/org.gnome.NautilusPreviewer.data.gresource')
 Gio.Resource.load('/usr/share/sushi/org.gnome.NautilusPreviewer.src.gresource')._register();
 imports.searchPath.unshift('resource:///org/gnome/NautilusPreviewer/js');
 imports.package._findEffectiveApplicationId = () => 'org.gnome.NautilusPreviewer';
+const sushiLibDir = ['/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/usr/lib64', '/usr/lib']
+    .find(dir => GLib.file_test(dir + '/sushi', GLib.FileTest.IS_DIR)) || '/usr/lib/x86_64-linux-gnu';
 imports.package.init({
     name: 'sushi',
     version: '50.0',
     prefix: '/usr',
-    libdir: '/usr/lib/x86_64-linux-gnu',
+    libdir: sushiLibDir,
 });
 imports.ui.main;
 const Application = imports.ui.application;

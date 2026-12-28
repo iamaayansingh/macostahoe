@@ -2263,6 +2263,7 @@ class InstallerWindow(OpaqueSurface):
             section = settings_section(section or "general", widget)
         self.page = section if self.settings_mode else "uninstall" if uninstall else "welcome"
         self.requested_install_panel = None
+        self._cached_audit = None
         self.panel_frames = {}
         self.immediate_forms = {}
         self.pending_appearance = None
@@ -4022,6 +4023,16 @@ class InstallerWindow(OpaqueSurface):
         repair_btn.clicked.connect(self.start_repair)
         quick_row.addWidget(repair_btn)
         self.body.addLayout(quick_row)
+        audit_line, audit_tip = self._dynamic_audit_text()
+        if audit_tip:
+            repair_btn.setToolTip(audit_tip)
+        if audit_line:
+            audit_lbl = self.label(audit_line)
+            audit_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            audit_lbl.setProperty("mutedText", True)
+            if audit_tip:
+                audit_lbl.setToolTip(audit_tip)
+            self.body.addWidget(audit_lbl)
         warning = self.label('Test the installer in a virtual machine with your distribution and Plasma version before running it on your PC.')
         warning.setAlignment(Qt.AlignmentFlag.AlignCenter)
         warning.setProperty("mutedText", True)
@@ -5031,6 +5042,11 @@ class InstallerWindow(OpaqueSurface):
         repair.setFont(control_font)
         repair.setObjectName("settingsRepair")
         repair.clicked.connect(self.start_repair)
+        audit_line, audit_tip = self._dynamic_audit_text()
+        if audit_tip:
+            repair.setToolTip(audit_tip)
+        if audit_line:
+            restoration_label.setToolTip(audit_line)
         actions.addWidget(repair)
         uninstall = GlassButton(self.t("Uninstall"))
         uninstall.accented = True
@@ -7261,6 +7277,26 @@ class InstallerWindow(OpaqueSurface):
         self.render()
         self.bridge.start(action)
 
+    def _dynamic_audit_text(self):
+        try:
+            if self._cached_audit is None:
+                from dynamic_repair import audit_installation
+                self._cached_audit = audit_installation(home=Path.home())
+            rep = self._cached_audit
+            if rep.features_to_repair:
+                preview = ", ".join(rep.features_to_repair[:5])
+                if len(rep.features_to_repair) > 5:
+                    preview += f" (+{len(rep.features_to_repair) - 5})"
+                short = (
+                    f"Main profile match: {rep.match_percent}% — "
+                    f"{rep.change_percent}% needs repair ({preview})"
+                )
+            else:
+                short = f"Main profile match: {rep.match_percent}% (all checked components match)"
+            return short, "\n".join(rep.summary_lines())
+        except Exception:
+            return "", ""
+
     def start_auto_install(self):
         from installer_choices import load_pc_profile
         choices = load_pc_profile() or dict(self.choices)
@@ -7315,6 +7351,7 @@ class InstallerWindow(OpaqueSurface):
         self.render()
 
     def finished(self, code):
+        self._cached_audit = None
         if self.transition_screens and code not in (0, 130) and not self.close_pending:
             self.failed_apply_progress = next(iter(self.transition_screens.values())).bar.value()
             self.release_transition_inhibitor()

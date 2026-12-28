@@ -207,7 +207,7 @@ Tahoe ve Golden Gate'daki kod katılımcıları ve gazeteci yayınları:
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

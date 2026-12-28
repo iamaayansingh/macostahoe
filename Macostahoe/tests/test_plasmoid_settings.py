@@ -36,6 +36,30 @@ def test_installed_settings_records_its_source(tmp_path, monkeypatch, golden_gat
     assert not record.exists()
 
 
+def test_settings_launcher_preserves_disabled_autostart_stub(tmp_path, monkeypatch):
+    import settings_launcher
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    source = tmp_path / "snapshot"
+    source.mkdir()
+    (source / "installer").write_text("")
+    autostart = tmp_path / "config/autostart/mac-tahoe-update-notifications.desktop"
+    autostart.parent.mkdir(parents=True)
+    autostart.write_text("[Desktop Entry]\nHidden=true\n")
+
+    settings_launcher.install(source)
+    content = autostart.read_text()
+    assert settings_launcher.DESKTOP_MARKER in content
+    assert "Hidden=true" in content
+
+    autostart.write_text("[Desktop Entry]\nExec=/usr/bin/unrelated\n")
+    with pytest.raises(ValueError, match="unmanaged"):
+        settings_launcher.install(source)
+
+
 def test_system_menu_preferences_use_the_applet_appearance_group(monkeypatch):
     plugin = system_menu_preferences.PLUGIN
     qml = Path(__file__).resolve().parents[1] / "src/offline/plasmoids" / plugin / "qml"

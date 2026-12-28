@@ -572,11 +572,14 @@ def test_auto_update_bails_when_pull_fails(cli_module, monkeypatch):
     assert os.environ.get("MAC_TAHOE_UPDATED") != "1"  # guard not leaked
 
 
-def test_auto_update_pulls_and_reexecs_install(cli_module, monkeypatch):
+def test_auto_update_pulls_and_reexecs_install(cli_module, monkeypatch, tmp_path):
     """Happy path: clean checkout + successful pull → set the recursion
     guard and re-exec ./install with the same argv."""
     monkeypatch.delenv("MAC_TAHOE_UPDATED", raising=False)
     monkeypatch.delenv("MAC_TAHOE_NO_UPDATE_CHECK", raising=False)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "install").touch()
+    monkeypatch.setattr(cli_module, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(cli_module, "fetch_latest_release", lambda: "99.0.0")
     monkeypatch.setattr(cli_module, "_repo_is_clean_git_checkout", lambda: True)
 
@@ -1015,3 +1018,25 @@ def test_fresh_install_ignores_stale_keep_launcher_marker(sandbox, monkeypatch):
     assert not choices.use_user_launcher()
     monkeypatch.setenv("MTTKDE_EXISTING_INSTALL", "true")
     assert choices.use_user_launcher()
+
+
+def test_only_flag_overrides_wizard_options(cli_module, sandbox, monkeypatch):
+    captured = {}
+
+    def fake_body(feat):
+        captured.update(feat)
+        return 0
+
+    monkeypatch.setattr(cli_module, "_require_root_and_drop_to_user", lambda *_: True)
+    monkeypatch.setattr(cli_module, "confirm", lambda *_: True)
+    monkeypatch.setattr(cli_module, "check_for_updates", lambda **_: False)
+    monkeypatch.setattr(cli_module, "desktop_load_errors", lambda _: [])
+    monkeypatch.setattr(cli_module, "_run_install_body", fake_body)
+
+    import desktop_diagnostics
+    monkeypatch.setattr(desktop_diagnostics, "panel_inventory", lambda *_: {"panels": []})
+
+    assert cli_module.run_install(["--only", "--sddm", "--wizard-options", "{}"]) == 0
+    assert captured["sddm"] is True
+    assert captured["plasmoids"] is False
+    assert captured["apps"] is False

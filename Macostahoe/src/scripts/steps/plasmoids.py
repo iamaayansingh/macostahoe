@@ -21,7 +21,8 @@ from utils import qdbus_cmd, run_user
 from launcher_defaults import LAUNCHER_ID, apply_launcher_default, remember_installed_edition
 from steps._native_build import cmake_build
 from steps._helpers import (
-    DATA_HOME, HOME, build_dir, fail, feat_enabled, info, install_tree, ok, offline,
+    DATA_HOME, HOME, build_dir, cleanup_plasma_shell_override,
+    ensure_complete_plasma_shell_package, fail, feat_enabled, info, install_tree, ok, offline,
     remove_tree, qdbus_call, warn,
     sudo_install_file, sudo_install_tree, sudo_remove, temp_dir,
 )
@@ -213,6 +214,7 @@ def _install_desktop_menu_and_shell_overrides() -> None:
 
     shell_override = offline("plasma-desktop/shell-overrides")
     if shell_override.is_dir():
+        ensure_complete_plasma_shell_package(DATA_HOME)
         shell_dst = DATA_HOME / "plasma/shells/org.kde.plasma.desktop/contents"
         shell_dst.mkdir(parents=True, exist_ok=True)
         for sub in shell_override.rglob("*"):
@@ -233,6 +235,23 @@ def _install_desktop_menu_and_shell_overrides() -> None:
                 shutil.copy2(src_qml, launcher_qml_dst / qml_name)
 
 
+def _remove_user_taskmanager_so() -> int:
+    """Remove stale user-path taskmanager plugin overrides that shadow the system plugin."""
+    removed = 0
+    for candidate in (
+        LEGACY_TASKMANAGER_USER_SO,
+        DATA_HOME / "mac-tahoe-liquid-kde/qt6-plugins" / _TASKMANAGER_SO_RELPATH,
+    ):
+        if candidate.is_file():
+            try:
+                candidate.unlink()
+                ok(tr('{value1} (user-path leftover)', value1=candidate.name))
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def install() -> None:
     DEST_DIR.mkdir(parents=True, exist_ok=True)
     choices = selected()
@@ -248,12 +267,7 @@ def install() -> None:
     for qml_dir in LEGACY_TASKMANAGER_QML_DIRS:
         if qml_dir != dest_qml:
             remove_tree(qml_dir, qml_dir.name)
-    if LEGACY_TASKMANAGER_USER_SO.is_file():
-        try:
-            LEGACY_TASKMANAGER_USER_SO.unlink()
-            ok(tr('{value1} (user-path leftover)', value1=LEGACY_TASKMANAGER_USER_SO.name))
-        except OSError:
-            pass
+    _remove_user_taskmanager_so()
 
     from installer_choices import keep_panel_layout
     preserve_layout = keep_panel_layout()
@@ -324,10 +338,11 @@ def install() -> None:
         qdbus_call("org.kde.plasmashell", "/PlasmaShell",
                    "org.kde.PlasmaShell.evaluateScript", spacing_script.read_text())
     _install_desktop_menu_and_shell_overrides()
-    apps_dir = offline("apps")
-    if apps_dir.is_dir():
-        from steps.apps import install_tahoe_helpers
-        install_tahoe_helpers(home=HOME, data_home=DATA_HOME, src_dir=apps_dir)
+    if not feat_enabled("APPS", True):
+        apps_dir = offline("apps")
+        if apps_dir.is_dir():
+            from steps.apps import install_tahoe_helpers
+            install_tahoe_helpers(home=HOME, data_home=DATA_HOME, src_dir=apps_dir)
     label = "plasmoid" if n == 1 else "plasmoids"
     info(tr('{n} {label} installed/reinstalled', n=n, label=tr(label)))
 
@@ -347,12 +362,7 @@ def uninstall() -> None:
     if not (qt6_plugins_dir() / "plasma/applets/org.kde.mac.tahoe.liquid.globalmenu.so").is_file():
         if sudo_remove(qt6_qml_dir() / _LAUNCHER_QML_RELPATH, tr('Launcher native search popup')):
             n += 1
-    if LEGACY_TASKMANAGER_USER_SO.is_file():
-        try:
-            LEGACY_TASKMANAGER_USER_SO.unlink()
-            ok(tr('{value1} (user-path leftover)', value1=LEGACY_TASKMANAGER_USER_SO.name)); n += 1
-        except OSError:
-            pass
+    n += _remove_user_taskmanager_so()
     targets = [
         DEST_DIR / "org.kde.mac.tahoe.liquid.taskmanager",
         DEST_DIR / "org.kde.mac.tahoe.liquid.icontasks",
@@ -373,6 +383,7 @@ def uninstall() -> None:
     shell_dst = DATA_HOME / "plasma/shells/org.kde.plasma.desktop/contents"
     for rel in ("applet/CompactApplet.qml", "views/Panel.qml"):
         (shell_dst / rel).unlink(missing_ok=True)
+    cleanup_plasma_shell_override(DATA_HOME)
     launcher_qml_dst = DATA_HOME / "mac-tahoe-liquid-kde/qml-overrides/org/kde/mac/tahoe/launcher"
     if launcher_qml_dst.is_dir():
         shutil.rmtree(launcher_qml_dst, ignore_errors=True)
@@ -444,18 +455,16 @@ def install_desktop_widgets(enabled: bool, selection=None) -> None:
             return
         from desktop_widget_settings import stage_configuration_route as stage_desktop_widget
         from weather_panel_settings import PLUGIN as WEATHER_PANEL, stage_configuration_route
-        # The panel weather plugin is shared with the panel settings.
-        wanted = None if selection is None else {WEATHER_PANEL, *(PREFIX + name for name in selection)}
-        if wanted is not None:
-            for name in sorted(wanted):
-                if not (staging / name / "metadata.json").is_file():
-                    fail(tr('{value1} (no metadata.json — skipping)', value1=name))
+        # Validate any explicitly selected widget IDs (mapping battery sizes to org.kde.mac-tahoe-liquid-kde.*),
+        # while always installing the full widget pack so Notification Center widgets (clock-square, calendar, etc.) remain available.
+        if selection is not None:
+            for pid in (WEATHER_PANEL, *(plugin_id_for(name) for name in selection)):
+                source_dir = staging / pid if pid.startswith(PREFIX) else SRC_DIR / pid
+                if not (source_dir / "metadata.json").is_file():
+                    fail(tr('{value1} (no metadata.json — skipping)', value1=pid))
                     return
-            _remove_desktop_widgets(wanted)
         installed = _installed_widgets()
         for entry in sorted(staging.iterdir()):
-            if wanted is not None and entry.name not in wanted:
-                continue
             name = entry.name
             if not WIDGET_ID.fullmatch(name) or not (entry / "metadata.json").is_file():
                 continue

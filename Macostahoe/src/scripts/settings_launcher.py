@@ -35,15 +35,49 @@ def _autostart():
     return config / "autostart/mac-tahoe-update-notifications.desktop"
 
 
+def _has_hidden_flag(text: str) -> bool:
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        if key.strip().lower() == "hidden" and val.strip().lower() == "true":
+            return True
+    return False
+
+
+def _is_managed_autostart(text: str) -> bool:
+    if DESKTOP_MARKER in text:
+        return True
+    if not _has_hidden_flag(text):
+        return False
+    exec_lines = [
+        raw.strip().split("=", 1)[1].strip()
+        for raw in text.splitlines()
+        if raw.strip() and not raw.strip().startswith("#") and "=" in raw
+        and raw.strip().split("=", 1)[0].strip().lower() == "exec"
+    ]
+    return not exec_lines or all(COMMAND in cmd for cmd in exec_lines)
+
+
 def install(source):
     source = Path(source).resolve()
     launcher = source / "installer"
     binary, desktop = _paths()
+    autostart = _autostart()
     if not launcher.is_file():
         raise FileNotFoundError(launcher)
-    for path, marker in ((binary, BINARY_MARKER), (desktop, DESKTOP_MARKER), (_autostart(), DESKTOP_MARKER)):
+    for path, marker in ((binary, BINARY_MARKER), (desktop, DESKTOP_MARKER)):
         if path.is_symlink() or (path.exists() and marker not in path.read_text(encoding="utf-8")):
             raise ValueError(f"Refusing to replace an unmanaged Settings launcher: {path}")
+    autostart_text = ""
+    if autostart.is_symlink():
+        raise ValueError(f"Refusing to replace an unmanaged Settings launcher: {autostart}")
+    if autostart.exists():
+        autostart_text = autostart.read_text(encoding="utf-8")
+        if not _is_managed_autostart(autostart_text):
+            raise ValueError(f"Refusing to replace an unmanaged Settings launcher: {autostart}")
+    autostart_hidden = _has_hidden_flag(autostart_text)
     command = shlex.join((sys.executable, str(launcher), "--mode=settings"))
     notifier = shlex.join((sys.executable, str(source / "src/scripts/release_updates.py")))
     personalization = shlex.join((sys.executable, str(source / "src/scripts/personalization_settings.py")))
@@ -65,8 +99,9 @@ def install(source):
                f'Exec="{quoted}"\nTryExec={binary}\nStartupNotify=true\nCategories=Settings;DesktopSettings;\n{DESKTOP_MARKER}\n')
     atomic_write(desktop, content.encode())
     startup = ("[Desktop Entry]\nType=Application\nName=Liquid KDE Update Notifications\n"
-               f'Exec="{quoted}" --watch-updates\nOnlyShowIn=KDE;\nNoDisplay=true\n{DESKTOP_MARKER}\n')
-    atomic_write(_autostart(), startup.encode())
+               f'Exec="{quoted}" --watch-updates\nOnlyShowIn=KDE;\nNoDisplay=true\n{DESKTOP_MARKER}\n'
+               + ("Hidden=true\n" if autostart_hidden else ""))
+    atomic_write(autostart, startup.encode())
     # The panel can still open the installed edition if its shortcut disappears.
     # Golden Gate also uses this record to protect its active staged checkout.
     atomic_write(_installed_source_record(), os.fsencode(source) + b"\n")
@@ -79,9 +114,12 @@ def record_installed_version(source, version):
 
 
 def uninstall():
-    for path, marker in zip((*_paths(), _autostart()), (BINARY_MARKER, DESKTOP_MARKER, DESKTOP_MARKER)):
+    for path, marker in zip(_paths(), (BINARY_MARKER, DESKTOP_MARKER)):
         if path.is_file() and not path.is_symlink() and marker in path.read_text(encoding="utf-8"):
             path.unlink(missing_ok=True)
+    autostart = _autostart()
+    if autostart.is_file() and not autostart.is_symlink() and _is_managed_autostart(autostart.read_text(encoding="utf-8")):
+        autostart.unlink(missing_ok=True)
     for name in ("settings-source", "installed-version", "last-update-notification",
                  "menu-update-recommended", "menu-update-experimental"):
         _installed_source_record().with_name(name).unlink(missing_ok=True)

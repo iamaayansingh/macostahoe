@@ -119,6 +119,15 @@ def main(argv=None) -> int:
                 print(tr('Recovered {size} MiB. Git ancestry and local recovery data were preserved.',
                          size=f'{result["reclaimed_bytes"] / 1024**2:.1f}'))
     if not args.auto:
+        try:
+            from steps._native_build import installation_build_cleanup
+            with installation_build_cleanup() as cleanup:
+                reclaimed = cleanup()
+            if reclaimed:
+                print(tr('Removed {size} MiB of temporary compiler objects.',
+                         size=f'{reclaimed / 1024**2:.1f}'))
+        except Exception:
+            pass
         print(tr('Published historical files may download again on demand; current source and local work stay available.'))
     return int(failed)
 

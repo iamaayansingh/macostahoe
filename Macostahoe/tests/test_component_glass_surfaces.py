@@ -133,6 +133,9 @@ def test_live_component_apply_reloads_background_without_restart(installed, tmp_
     import os
     import subprocess
     import sys
+    if subprocess.run([sys.executable, "-s", "-c", "import PyQt6.QtQml"],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode != 0:
+        pytest.skip("system python3-pyqt6.qtqml required for native Qt6 QML probe")
     data, config, state, materials = installed
     (tmp_path / "materials.json").write_text(json.dumps(materials))
     (config / "plasmarc").write_text("[Theme]\nname=MacTahoeLiquidKde-Light\n")

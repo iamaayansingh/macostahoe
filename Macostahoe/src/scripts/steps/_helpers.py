@@ -343,8 +343,41 @@ def temp_dir(prefix: str) -> Iterator[Path]:
         shutil.rmtree(p, ignore_errors=True)
 
 
+def ensure_complete_plasma_shell_package(data_home: Path) -> Path:
+    """Populate ~/.local/share/plasma/shells/org.kde.plasma.desktop with metadata.json
+    and base shell files from /usr/share/plasma/shells/org.kde.plasma.desktop so Plasma 6.7+
+    never rejects partial lockscreen or Panel/CompactApplet overrides."""
+    shell_root = data_home / "plasma/shells/org.kde.plasma.desktop"
+    sys_shell = Path("/usr/share/plasma/shells/org.kde.plasma.desktop")
+    shell_root.mkdir(parents=True, exist_ok=True)
+    if sys_shell.is_dir() and not (shell_root / "metadata.json").is_file():
+        shutil.copytree(sys_shell, shell_root, symlinks=True, dirs_exist_ok=True)
+        (shell_root / ".mttkde-shell-override").write_text("1\n", encoding="utf-8")
+    elif not (shell_root / "metadata.json").is_file():
+        for parent in (
+            Path("/usr/share/plasma/shells/org.kde.plasma.desktop/metadata.json"),
+        ):
+            if parent.is_file():
+                shutil.copy2(parent, shell_root / "metadata.json")
+    return shell_root
+
+
+def cleanup_plasma_shell_override(data_home: Path) -> None:
+    """Remove the shadowed org.kde.plasma.desktop package if created by us and no overrides remain."""
+    shell_root = data_home / "plasma/shells/org.kde.plasma.desktop"
+    if not (shell_root / ".mttkde-shell-override").is_file():
+        return
+    has_lock = (shell_root / "contents/lockscreen/TahoeClock.qml").is_file()
+    has_panel = (shell_root / "contents/views/Panel.qml").is_file() and (
+        "isTahoeBottomDock" in (shell_root / "contents/views/Panel.qml").read_text(encoding="utf-8", errors="ignore")
+    )
+    if not has_lock and not has_panel:
+        shutil.rmtree(shell_root, ignore_errors=True)
+
+
 __all__ = [
     "HOME", "DATA_HOME", "feat_enabled", "theme_mode", "offline", "steps_dir",
+    "ensure_complete_plasma_shell_package", "cleanup_plasma_shell_override",
     "build_dir",
     "legacy_steps_dir", "src_dir",
     "install_tree", "remove_tree", "sudo_install_file", "sudo_install_tree",

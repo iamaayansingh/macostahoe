@@ -243,7 +243,12 @@ def _preset_values(preset_value):
 @pytest.mark.parametrize("edition", ["MacTahoe", "MacGoldenGate"])
 @pytest.mark.parametrize("existing", ["fresh", "legacy", "custom", "clear", "tahoe", "golden-gate", "empty"])
 def test_installation_reapplies_complete_edition_material(monkeypatch, edition, existing):
+    import theme_switch
     monkeypatch.setattr(glass, "default_wallpaper", lambda: edition)
+    monkeypatch.delenv("MTTKDE_WIZARD_OPTIONS", raising=False)
+    monkeypatch.delenv("MTTKDE_PC_PROFILE", raising=False)
+    monkeypatch.setattr(glass, "selected", lambda: {})
+    monkeypatch.setattr(glass, "installed_choices", lambda: {})
     golden = edition == "MacGoldenGate"
     saved = {}
     if existing != "fresh":
@@ -264,6 +269,9 @@ def test_installation_reapplies_complete_edition_material(monkeypatch, edition, 
                    "PopupCornerRadius": "", "WindowClasses": "custom-app",
                    "BlurMatching": "true", "BlurNonMatching": "false"}
     saved |= independent
+    isolated_cfg = {"Effect-liquidglass": dict(saved)}
+    monkeypatch.setattr(theme_switch, "_appearance_kconfig", lambda _name: isolated_cfg)
+    monkeypatch.setattr(glass, "_appearance_kconfig", lambda _name: isolated_cfg)
     writes = []
     def write(*args):
         writes.append(args[-2])

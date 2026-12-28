@@ -185,8 +185,10 @@ def _ensure_app_dependencies() -> None:
         pkgs = (
             "uxplay", "krfb", "tigervnc-viewer", "avahi-daemon",
             "gstreamer1.0-libav", "gstreamer1.0-plugins-bad",
+            "qt6-multimedia-dev", "qml6-module-qtmultimedia", "ffmpeg", "gjs",
             "python3-nautilus", "gnome-sushi", "zram-tools",
-            "python3-pyqt6", "python3-gi", "python3-cairo", "python3-pil",
+            "adwaita-icon-theme", "adwaita-icon-theme-legacy", "breeze-icon-theme",
+            "python3-pyqt6", "python3-pyqt6.qtqml", "python3-gi", "python3-cairo", "python3-pil",
             "python3-psutil",
             "gir1.2-gtk-4.0", "gir1.2-adw-1", "gir1.2-rsvg-2.0",
         )
@@ -196,16 +198,19 @@ def _ensure_app_dependencies() -> None:
             "arch": (
                 "uxplay", "krfb", "tigervnc", "avahi",
                 "gst-libav", "gst-plugins-bad",
+                "qt6-multimedia", "ffmpeg", "gjs",
                 "nautilus-python", "sushi",
                 "python-pyqt6", "python-gobject", "python-cairo", "python-pillow", "python-psutil",
             ),
             "fedora": (
                 "krfb", "tigervnc", "avahi",
+                "qt6-qtmultimedia-devel", "qt6-qtmultimedia", "ffmpeg-free", "gjs",
                 "nautilus-python", "sushi",
                 "python3-qt6", "python3-gobject", "python3-cairo", "python3-pillow", "python3-psutil",
             ),
             "opensuse": (
                 "krfb", "tigervnc", "avahi",
+                "qt6-multimedia-devel", "qt6-multimedia-imports", "ffmpeg", "gjs",
                 "python3-nautilus", "sushi",
                 "python3-gobject", "python3-cairo", "python3-pillow", "python3-psutil",
             ),
@@ -387,6 +392,11 @@ def _install_quicklook_binary(src: Path, bin_dir: Path, kit_dir: Path) -> bool:
         return False
     bdir = build_dir("quicklook")
     bdir.mkdir(parents=True, exist_ok=True)
+    cache = bdir / "CMakeCache.txt"
+    if cache.is_file():
+        cache_text = cache.read_text(encoding="utf-8", errors="ignore")
+        if f"CMAKE_HOME_DIRECTORY:INTERNAL={ql_src}" not in cache_text:
+            cache.unlink(missing_ok=True)
     cfg = run_user(["cmake", "-B", str(bdir), "-S", str(ql_src)], check=False, capture_output=True, text=True, timeout=60)
     if cfg.returncode != 0:
         return False
@@ -395,8 +405,31 @@ def _install_quicklook_binary(src: Path, bin_dir: Path, kit_dir: Path) -> bool:
     built = bdir / "mac-tahoe-quicklook"
     if bld.returncode != 0 or not built.is_file():
         return False
-    _write_atomic(bin_dir / "mac-tahoe-quicklook", built.read_bytes(), 0o755)
+    target = bin_dir / "mac-tahoe-quicklook"
+    payload = built.read_bytes()
+    changed = (not target.is_file()) or target.read_bytes() != payload
+    _write_atomic(target, payload, 0o755)
+    if changed and have("pkill"):
+        for pattern in ("mac-tahoe-quicklook", "sushi-start"):
+            run_user(["pkill", "-f", pattern], check=False, capture_output=True)
     return True
+
+
+def _install_quicklook_dbus_service(bin_dir: Path, data_home: Path) -> None:
+    ql_bin = bin_dir / "mac-tahoe-quicklook"
+    if not ql_bin.is_file():
+        return
+    exec_bin = f'"{ql_bin}"' if any(ch.isspace() for ch in str(ql_bin)) else str(ql_bin)
+    service = (
+        "[D-BUS Service]\n"
+        "Name=org.gnome.NautilusPreviewer\n"
+        f"Exec={exec_bin} --service\n"
+    )
+    _write_atomic(
+        data_home / "dbus-1/services/org.gnome.NautilusPreviewer.service",
+        service.encode("utf-8"),
+        0o644,
+    )
 
 
 def _install_service_manager_entry(bin_dir: Path, apps_dir: Path) -> None:
@@ -559,9 +592,11 @@ def install_tahoe_helpers(
             installed += 1
 
     if base_home == HOME:
+        _ensure_app_dependencies()
         if _install_quicklook_binary(src, bin_dir, kit_dir):
             installed += 1
         _install_service_manager_entry(bin_dir, apps_dir)
+    _install_quicklook_dbus_service(bin_dir, base_data)
 
     desktop_src = src / "mactahoe-airdrop.desktop"
     if desktop_src.is_file():
@@ -578,12 +613,12 @@ def install_tahoe_helpers(
                  check=False, capture_output=True)
 
     if base_home == HOME:
-        _ensure_app_dependencies()
         _configure_ufw_for_apps(config_home)
         _configure_user_display_name()
-        opt_script = bin_dir / "optimize-boot-root.sh"
-        if opt_script.is_file() and _has_root_capability():
-            _run_privileged(["bash", str(opt_script)], timeout=90)
+        if os.environ.get("MTTKDE_OPTIMIZE_BOOT") == "1":
+            opt_script = bin_dir / "optimize-boot-root.sh"
+            if opt_script.is_file() and _has_root_capability():
+                _run_privileged(["bash", str(opt_script)], timeout=90)
     _configure_app_defaults(base_home, base_data, config_home)
     _configure_low_ram_defaults(base_home, config_home)
     _configure_tahoe_osd_and_shortcuts(base_home)
@@ -633,6 +668,13 @@ def uninstall_tahoe_helpers(
 
     for icon in ("airplay-vnc.svg", "mactahoe-airdrop.svg"):
         (icons_dir / icon).unlink(missing_ok=True)
+
+    ql_service = base_data / "dbus-1/services/org.gnome.NautilusPreviewer.service"
+    try:
+        if ql_service.is_file() and not ql_service.is_symlink() and "mac-tahoe-quicklook" in ql_service.read_text(encoding="utf-8", errors="ignore"):
+            ql_service.unlink(missing_ok=True)
+    except OSError:
+        pass
 
     kit_dir = base_data / "mac-tahoe-liquid-kde/apps"
     if kit_dir.is_dir():

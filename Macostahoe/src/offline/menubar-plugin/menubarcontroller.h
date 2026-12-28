@@ -78,6 +78,8 @@ public:
     Q_INVOKABLE void registerPanelWindow(QQuickWindow *window);
     Q_INVOKABLE void registerDockWindow(QQuickWindow *window);
     Q_INVOKABLE void registerDockGlassItem(QQuickItem *item);
+    Q_INVOKABLE QRegion mapMaskToItem(QQuickItem *source, QQuickItem *target) const;
+    Q_INVOKABLE void resyncDockGlass();
     Q_INVOKABLE void setDockHoverActive(bool active);
     Q_INVOKABLE void setDockPanelThickness(int thickness);
     Q_INVOKABLE void setSetting(const QString &key, bool value);
@@ -98,6 +100,7 @@ private Q_SLOTS:
     void syncDockGlassMask();
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void loadSettings();
     void loadNightLightState();
     void loadWallpaperMetrics();
@@ -113,6 +116,7 @@ private:
     QTimer m_scheduleTimer;
     QTimer m_windowRefreshTimer;
     QTimer m_thicknessTimer;
+    QTimer m_dockMaskSyncTimer;
 
     QPointer<QQuickWindow> m_panelWindow;
     QPointer<QQuickWindow> m_dockWindow;

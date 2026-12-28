@@ -207,7 +207,7 @@ KDE की पारंपरिक सेटिंग खोलने के �
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

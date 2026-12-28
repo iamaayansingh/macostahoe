@@ -207,7 +207,7 @@ Contributeurs au code et personnes signalant des bogues dans Tahoe et Golden Gat
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

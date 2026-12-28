@@ -207,7 +207,7 @@ Tahoe 和 Golden Gate 的代码贡献者及问题报告者：
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

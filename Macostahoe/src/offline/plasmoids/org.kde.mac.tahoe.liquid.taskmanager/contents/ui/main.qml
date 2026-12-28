@@ -21,6 +21,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.ksvg as KSvg
 import org.kde.plasma.private.mpris as Mpris
 import org.kde.kirigami as Kirigami
+import org.kde.kwindowsystem
 
 import org.kde.plasma.workspace.trianglemousefilter
 
@@ -209,9 +210,32 @@ PlasmoidItem {
 
     Binding {
         target: tasks.dockPanelBackground
-        property: "panelMask"
-        value: MacMenuBar.MenuBarController.emptyRegion
+        property: "useCustomPanelMask"
+        value: true
         when: tasks.dockPanelBackground !== null
+    }
+
+    Binding {
+        target: tasks.dockPanelBackground
+        property: "customPanelMask"
+        value: {
+            const pill = tasks.dockGlassPillItem;
+            const refFrame = tasks.refPanelFrame;
+            if (!pill || !refFrame)
+                return MacMenuBar.MenuBarController.mapMaskToItem(null, null);
+            const _deps = [pill.x, pill.y, pill.width, pill.height, refFrame.x, refFrame.y];
+            return _deps.length >= 0 ? MacMenuBar.MenuBarController.mapMaskToItem(pill, refFrame) : MacMenuBar.MenuBarController.mapMaskToItem(null, null);
+        }
+        when: tasks.dockPanelBackground !== null
+    }
+
+    Connections {
+        target: KWindowSystem
+        enabled: tasks.iconsOnly && tasks.Plasmoid.location === PlasmaCore.Types.BottomEdge
+        function onShowingDesktopChanged() {
+            tasks.keepDockFloating();
+            MacMenuBar.MenuBarController.resyncDockGlass();
+        }
     }
 
     Binding {

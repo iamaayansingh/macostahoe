@@ -207,7 +207,7 @@ Apple 메뉴에서 **시스템 설정…** → **일반** → **소프트웨어 
 
 ```bash
 git clone --filter=blob:none https://github.com/iamaayansingh/macostahoe.git
-cd macos-tahoe-liquid-kde
+cd macostahoe
 ./installer
 ```
 

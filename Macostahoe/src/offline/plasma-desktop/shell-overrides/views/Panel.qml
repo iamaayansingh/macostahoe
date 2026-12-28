@@ -300,7 +300,9 @@ Item {
     property real rightShadowMargin: -(width - floatingTranslucentItem.width - floatingTranslucentItem.x)
     property real bottomShadowMargin: -(height - floatingTranslucentItem.height - floatingTranslucentItem.y)
 
-    property var panelMask: floatingness === 0 ? (panelOpacity === 1 ? opaqueItem.mask : translucentItem.mask) : (panelOpacity === 1 ? floatingOpaqueItem.mask : floatingTranslucentItem.mask)
+    property var customPanelMask: null
+    property bool useCustomPanelMask: false
+    property var panelMask: root.useCustomPanelMask && root.customPanelMask ? root.customPanelMask : (floatingness === 0 ? (panelOpacity === 1 ? opaqueItem.mask : translucentItem.mask) : (panelOpacity === 1 ? floatingOpaqueItem.mask : floatingTranslucentItem.mask))
 
     // The point is read from panelview.cpp and is used as an offset for the mask
     readonly property point floatingTranslucentItemOffset: Qt.point(floatingTranslucentItem.x, floatingTranslucentItem.y)
@@ -445,6 +447,12 @@ Item {
         // should never de-float, and we should not have transparent
         // panels when on X11 with compositing not active.
         if (panel.visibilityMode != Panel.Global.NormalPanel && floating) {
+            floatingnessTarget = 1
+            floatingApplets = true
+        }
+        if (root.isTahoeBottomDock) {
+            panelOpacity = 0
+            opaqueApplets = false
             floatingnessTarget = 1
             floatingApplets = true
         }
@@ -600,5 +608,14 @@ Item {
         anchors.centerIn: root.isOpaque ? floatingOpaqueItem : floatingTranslucentItem
         width: root.verticalPanel ? panel.thickness : root.width - root.fixedLeftFloatingPadding - root.fixedRightFloatingPadding
         height: root.verticalPanel ? root.height - root.fixedBottomFloatingPadding - root.fixedTopFloatingPadding : panel.thickness
+
+        HoverHandler {
+            id: dockPointer
+            enabled: root.isTahoeBottomDock && root.dockWaveEnabled
+            onHoveredChanged: {
+                if (!hovered)
+                    root.resetDockWave();
+            }
+        }
     }
 }

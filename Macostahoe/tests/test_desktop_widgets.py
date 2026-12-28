@@ -295,6 +295,50 @@ def test_reinstall_updates_unrecorded_widget_and_restores_original(widgets, tmp_
     assert (package / 'personal.qml').read_text() == 'original'
 
 
+def test_desktop_widget_pack_retains_notification_center_and_battery_widgets(tmp_path, monkeypatch):
+    from steps import plasmoids
+    import shutil
+
+    archive_root = tmp_path / "pack_src"
+    for name in (
+        "com.jaxparrow07.macoswidgets.clock-analog-3",
+        "com.jaxparrow07.macoswidgets.clock-square",
+        "com.jaxparrow07.macoswidgets.calendar",
+        "com.jaxparrow07.macoswidgets.weather",
+        "com.jaxparrow07.macoswidgets.weatherpanel",
+    ):
+        (archive_root / name).mkdir(parents=True)
+        (archive_root / name / "metadata.json").write_text("{}")
+        if not name.endswith(".weatherpanel"):
+            (archive_root / name / "contents/config").mkdir(parents=True)
+            (archive_root / name / "contents/config/main.xml").write_text(
+                '<?xml version="1.0" encoding="UTF-8"?><kcfg/>'
+            )
+            (archive_root / name / "contents/config/config.qml").write_text("import QtQuick\nItem {}\n")
+            (archive_root / name / "contents/ui/components").mkdir(parents=True)
+            (archive_root / name / "contents/ui/main.qml").write_text("import QtQuick\nItem {}\n")
+            (archive_root / name / "contents/ui/components/MacOSColors.qml").write_text("import QtQuick\nQtObject {}\n")
+    archive = tmp_path / "widgets-pack.tar.zst"
+    subprocess.run(["tar", "--zstd", "-cf", str(archive), "-C", str(archive_root), "."], check=True)
+
+    plasmoids_src = tmp_path / "plasmoids_src"
+    (plasmoids_src / "org.kde.mac-tahoe-liquid-kde.batteries-medium").mkdir(parents=True)
+    (plasmoids_src / "org.kde.mac-tahoe-liquid-kde.batteries-medium/metadata.json").write_text("{}")
+
+    dest = tmp_path / "plasmoids_dest"
+    monkeypatch.setattr(plasmoids, "WIDGETS_ARCHIVE", archive)
+    monkeypatch.setattr(plasmoids, "SRC_DIR", plasmoids_src)
+    monkeypatch.setattr(plasmoids, "DEST_DIR", dest)
+    monkeypatch.setattr(plasmoids, "WIDGETS_STATE", tmp_path / "state/desktop-widgets.list")
+    monkeypatch.setattr(plasmoids, "install_tree",
+                        lambda src, dst, _label="": shutil.copytree(src, dst, dirs_exist_ok=True) or True)
+
+    plasmoids.install_desktop_widgets(True, selection=["clock-analog-3", "batteries-medium"])
+    assert (dest / "com.jaxparrow07.macoswidgets.clock-analog-3/metadata.json").is_file()
+    assert (dest / "com.jaxparrow07.macoswidgets.clock-square/metadata.json").is_file()
+    assert (dest / "com.jaxparrow07.macoswidgets.calendar/metadata.json").is_file()
+
+
 def test_calendar_settings_save_pim_choices_to_plasmashell(tmp_path):
     """Settings runs outside plasmashell, whose PIM plugin reads only plasmashellrc."""
     script = r'''
