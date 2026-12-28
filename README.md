@@ -53,6 +53,10 @@
 >
 > **Macostahoe customizes Linux. It does not install macOS, provide Apple services, or make Linux an Apple-supported system.** macOS, Tahoe and Apple are trademarks of Apple Inc.; this is an independent community project and is not affiliated with Apple.
 
+> [!IMPORTANT]
+> **Project status — no further updates planned**  
+> I consider this project to have reached the visual goal I set for it: bringing a macOS Tahoe-inspired look and desktop experience to KDE Plasma. I am still a student, so I need to focus on my studies. For that reason, I do not plan to actively maintain this project or release future updates. The repository will remain available as it is, but compatibility with future Plasma releases, distributions, and third-party components is not guaranteed. Thank you to everyone who explored, tested, and supported the project.
+
 ## ✨ Overview
 
 Macostahoe is a preconfigured desktop customization for **KDE Plasma 6.6 and newer**. It combines a macOS Tahoe-inspired visual style with practical desktop integrations, configurable effects, widgets, and a graphical installer.
