@@ -250,15 +250,36 @@ def _audit_plasmoids(
     ))
 
     if choices.get("desktop_widgets", True):
-        missing_widgets = sorted(
-            pid for pid in _expected_widget_ids(choices, extras)
-            if not (plasmoid_root / pid / "metadata.json").is_file()
-        )
+        from desktop_widget_settings import NAMES as WIDGET_VARIANTS, PREFIX as WIDGET_PREFIX
+        expected_ids = _expected_widget_ids(choices, extras) | {
+            f"{WIDGET_PREFIX}{variant}" for variant in WIDGET_VARIANTS
+        }
+        missing_widgets: list[str] = []
+        drifted_widgets: list[str] = []
+        for pid in sorted(expected_ids):
+            pkg_dir = plasmoid_root / pid
+            if not (pkg_dir / "metadata.json").is_file():
+                missing_widgets.append(pid)
+                continue
+            if pid.startswith("org.kde.mac-tahoe-liquid-kde.batteries"):
+                base_widget = plasmoid_root / "org.kde.mac-tahoe-liquid-kde.batteries/contents/ui/BatteriesWidget.qml"
+                if not base_widget.is_file():
+                    drifted_widgets.append("org.kde.mac-tahoe-liquid-kde.batteries (missing BatteriesWidget.qml)")
+            elif pid.startswith(WIDGET_PREFIX) and pid.removeprefix(WIDGET_PREFIX) in WIDGET_VARIANTS:
+                if not (pkg_dir / "contents/ui/EmbeddedWidget.qml").is_file():
+                    drifted_widgets.append(f"{pid} (missing EmbeddedWidget.qml)")
+                    continue
+                glass_name = "TextGlass.qml" if pid.endswith("clock-glass-text") else "LiquidGlass.qml"
+                glass_qml = pkg_dir / "contents/ui/components" / glass_name
+                if glass_qml.is_file() and "_embeddedWallpaperProxy" not in glass_qml.read_text(encoding="utf-8", errors="ignore"):
+                    drifted_widgets.append(f"{pid} ({glass_name} missing embedded backdrop)")
+        widget_status = "missing" if missing_widgets else ("drifted" if drifted_widgets else "ok")
+        widget_issues = [*missing_widgets, *drifted_widgets]
         items.append(AuditItem(
             "plasmoids",
             "Desktop & Notification Center widgets",
-            "missing" if missing_widgets else "ok",
-            ", ".join(missing_widgets) if missing_widgets else "",
+            widget_status,
+            ", ".join(widget_issues[:4]) + (f" (+{len(widget_issues) - 4} more)" if len(widget_issues) > 4 else ""),
             weight=2,
         ))
     return items
@@ -278,22 +299,27 @@ def _audit_kwin_and_styles(
             qt_qml / "plasma/applet/org/kde/mac/tahoe/liquid/globalmenu/qmldir",
             qt_qml / "org/kde/mac/tahoe/launcher/libmactahoelauncher.so",
         ])
+        gm_shadow = (data_home / "mac-tahoe-liquid-kde/qt6-plugins/plasma/applets/org.kde.mac.tahoe.liquid.globalmenu.so").exists()
+        gm_status = "missing" if gm_missing else ("drifted" if gm_shadow else "ok")
+        gm_parts = [p.name for p in gm_missing]
+        if gm_shadow:
+            gm_parts.append("stale user qt6-plugins globalmenu.so shadow")
         items.append(AuditItem(
             "globalmenu",
             "Global Menu applet",
-            "missing" if gm_missing else "ok",
-            ", ".join(p.name for p in gm_missing),
+            gm_status,
+            ", ".join(gm_parts),
             weight=2,
         ))
 
         glass_missing = _check_all_files([
             qt_plugins / "kwin/effects/plugins/liquidglass.so",
             qt_plugins / "kwin/effects/configs/kwin_liquidglass_config.so",
-            data_home / "kwin/effects/mactahoe_controlcenter_transition/metadata.json",
+            data_home / "kwin/effects/mttkde_controlcenter_transition/metadata.json",
         ])
     else:
         glass_missing = _check_all_files([
-            data_home / "kwin/effects/mactahoe_controlcenter_transition/metadata.json",
+            data_home / "kwin/effects/mttkde_controlcenter_transition/metadata.json",
         ])
 
     glass_drift: list[str] = []

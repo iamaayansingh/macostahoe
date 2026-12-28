@@ -119,6 +119,13 @@ def build() -> None:
 
 
 def _drop_legacy() -> None:
+    user_shadow = DATA_HOME / "mac-tahoe-liquid-kde/qt6-plugins" / _SO_RELPATH
+    if user_shadow.is_file() or user_shadow.is_symlink():
+        try:
+            user_shadow.unlink()
+            ok(tr('Removed {value1} (user-path leftover)', value1=user_shadow.name))
+        except OSError:
+            pass
     for so in LEGACY_SOS_USER:
         if so.is_file():
             try:

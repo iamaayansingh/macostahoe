@@ -28,7 +28,8 @@ def _populate_complete_install(root: Path, choices: dict, extras: dict) -> tuple
         qt_qml / "org/kde/mac/tahoe/launcher/libmactahoelauncher.so",
         qt_plugins / "kwin/effects/plugins/liquidglass.so",
         qt_plugins / "kwin/effects/configs/kwin_liquidglass_config.so",
-        data / "kwin/effects/mactahoe_controlcenter_transition/metadata.json",
+        data / "kwin/effects/mttkde_controlcenter_transition/metadata.json",
+        data / "plasma/plasmoids/org.kde.mac-tahoe-liquid-kde.batteries/contents/ui/BatteriesWidget.qml",
         qt_plugins / "kwin/effects/plugins/kwin4_effect_shapecorners.so",
         cfg / "Kvantum/mac-tahoe-liquid-kde/mac-tahoe-liquid-kde.kvconfig",
         cfg / "Kvantum/mac-tahoe-liquid-kdeDark/mac-tahoe-liquid-kdeDark.kvconfig",
@@ -97,6 +98,7 @@ def _populate_complete_install(root: Path, choices: dict, extras: dict) -> tuple
     for wp in ("MacSunset", "MacGoldenGate", "MacGoldenGate-Day", "MacGoldenGate-Evening", "MacGoldenGate-Night", "MacTahoe"):
         (data / "wallpapers" / wp).mkdir(parents=True, exist_ok=True)
 
+    from desktop_widget_settings import NAMES as WIDGET_VARIANTS, PREFIX as WIDGET_PREFIX
     for pid in (
         "org.kde.mac.tahoe.liquid.taskmanager",
         "org.kde.mac.tahoe.liquid.icontasks",
@@ -110,16 +112,18 @@ def _populate_complete_install(root: Path, choices: dict, extras: dict) -> tuple
         "org.kde.mac-tahoe-liquid-kde.downloads",
         "org.kde.mac-tahoe-liquid-kde.trashcan",
         "org.kde.mac-tahoe-liquid-kde.launcher",
-        "com.jaxparrow07.macoswidgets.clock-analog-3",
-        "com.jaxparrow07.macoswidgets.weather",
         "com.jaxparrow07.macoswidgets.weatherpanel",
-        "com.jaxparrow07.macoswidgets.clock-square",
-        "com.jaxparrow07.macoswidgets.calendar",
         "org.kde.mac-tahoe-liquid-kde.batteries-medium",
+        *(f"{WIDGET_PREFIX}{variant}" for variant in WIDGET_VARIANTS),
     ):
-        meta = data / "plasma/plasmoids" / pid / "metadata.json"
+        pkg = data / "plasma/plasmoids" / pid
+        meta = pkg / "metadata.json"
         meta.parent.mkdir(parents=True, exist_ok=True)
         meta.write_text("{}", encoding="utf-8")
+        if pid.startswith(WIDGET_PREFIX):
+            embedded = pkg / "contents/ui/EmbeddedWidget.qml"
+            embedded.parent.mkdir(parents=True, exist_ok=True)
+            embedded.write_text("import QtQuick\nItem {}\n", encoding="utf-8")
 
     mats = json.dumps({"dock": {"EdgeLensDepth": 55, "SurfaceBlur": 0}})
     (cfg / "kwinrc").write_text(
@@ -271,6 +275,8 @@ def test_quicklook_dbus_and_stale_plugin_shadow_audit(tmp_path):
     shadow = data / "mac-tahoe-liquid-kde/qt6-plugins/plasma/applets/org.kde.mac.tahoe.liquid.taskmanager.so"
     shadow.parent.mkdir(parents=True, exist_ok=True)
     shadow.write_bytes(b"stale")
+    gm_shadow = data / "mac-tahoe-liquid-kde/qt6-plugins/plasma/applets/org.kde.mac.tahoe.liquid.globalmenu.so"
+    gm_shadow.write_bytes(b"stale")
 
     report = dr.audit_installation(
         home=home, data_home=data, config_home=cfg, qt_plugins=qt_p, qt_qml=qt_q,
@@ -278,6 +284,7 @@ def test_quicklook_dbus_and_stale_plugin_shadow_audit(tmp_path):
     )
     assert "apps" in report.features_to_repair
     assert "plasmoids" in report.features_to_repair
+    assert "globalmenu" in report.features_to_repair
 
     # Reinstall Quick Look D-Bus service cleanly and verify uninstall removes it when owned.
     bin_dir = home / ".local/bin"
@@ -286,3 +293,18 @@ def test_quicklook_dbus_and_stale_plugin_shadow_audit(tmp_path):
     assert f"Exec={bin_dir / 'mac-tahoe-quicklook'} --service" in service.read_text(encoding="utf-8")
     apps_step.uninstall_tahoe_helpers(home=home, data_home=data)
     assert not service.exists()
+
+
+def test_missing_embedded_widget_triggers_plasmoids_repair(tmp_path):
+    from installer_choices import load_pc_profile, pc_profile_extras
+
+    choices = load_pc_profile()
+    extras = pc_profile_extras()
+    home, data, cfg, qt_p, qt_q = _populate_complete_install(tmp_path, choices, extras)
+    (data / "plasma/plasmoids/com.jaxparrow07.macoswidgets.clock-square/contents/ui/EmbeddedWidget.qml").unlink()
+
+    report = dr.audit_installation(
+        home=home, data_home=data, config_home=cfg, qt_plugins=qt_p, qt_qml=qt_q,
+        choices=choices, extras=extras, check_system_paths=False,
+    )
+    assert "plasmoids" in report.features_to_repair

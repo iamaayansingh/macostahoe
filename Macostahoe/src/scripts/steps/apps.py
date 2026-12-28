@@ -388,6 +388,11 @@ def _install_quicklook_binary(src: Path, bin_dir: Path, kit_dir: Path) -> bool:
         return False
     ql_kit = kit_dir / "quicklook"
     shutil.copytree(ql_src, ql_kit, dirs_exist_ok=True)
+    target = bin_dir / "mac-tahoe-quicklook"
+    source_files = [p for p in ql_src.rglob("*") if p.is_file()]
+    newest_src = max((p.stat().st_mtime for p in source_files), default=0.0)
+    if target.is_file() and target.stat().st_mtime >= newest_src:
+        return True
     if not have("cmake"):
         return False
     bdir = build_dir("quicklook")
@@ -405,7 +410,6 @@ def _install_quicklook_binary(src: Path, bin_dir: Path, kit_dir: Path) -> bool:
     built = bdir / "mac-tahoe-quicklook"
     if bld.returncode != 0 or not built.is_file():
         return False
-    target = bin_dir / "mac-tahoe-quicklook"
     payload = built.read_bytes()
     changed = (not target.is_file()) or target.read_bytes() != payload
     _write_atomic(target, payload, 0o755)

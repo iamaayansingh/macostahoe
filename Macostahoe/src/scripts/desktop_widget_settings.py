@@ -530,20 +530,19 @@ def stage_configuration_route(package):
     actions = CONTEXT_ACTIONS.get(variant, "timeAction")
     anchor = f"    Plasmoid.contextualActions: [{actions}]"
     component_import = 'import "components"\n'
-    if MARKER in text or any(text.count(value) != 1 for value in (anchor, component_import)):
-        return
-    schema = read_schema(package)
-    all_keys = {entry.attrib["name"] for entry in ElementTree.parse(
-        package / "contents/config/main.xml").findall(".//{*}entry")}
-    if schema.DEFAULTS.keys() != all_keys - INACTIVE_FIELDS.get(variant, set()) - STAGED_FIELDS.get(variant, set()):
-        return
-    text = text.replace(component_import, component_import +
-                        'import "../../../org.kde.mac-tahoe-liquid-kde.controlcenter/contents/ui" as Settings\n')
-    text = text.replace(anchor, f"""    // {MARKER}
+    if MARKER not in text and all(text.count(value) == 1 for value in (anchor, component_import)):
+        schema = read_schema(package)
+        all_keys = {entry.attrib["name"] for entry in ElementTree.parse(
+            package / "contents/config/main.xml").findall(".//{*}entry")}
+        if schema.DEFAULTS.keys() == all_keys - INACTIVE_FIELDS.get(variant, set()) - STAGED_FIELDS.get(variant, set()):
+            text = text.replace(component_import, component_import +
+                                'import "../../../org.kde.mac-tahoe-liquid-kde.controlcenter/contents/ui" as Settings\n')
+            text = text.replace(anchor, f"""    // {MARKER}
     Settings.SettingsEntry {{ id: settingsEntry; widgetId: Plasmoid.id; section: "desktop_widget" }}
     Plasmoid.hasConfigurationInterface: !settingsEntry.available
     Plasmoid.contextualActions: [{actions}, settingsEntry]""")
-    main.write_text(text, encoding="utf-8")
+            main.write_text(text, encoding="utf-8")
+    stage_embedded_widget(package)
 
 
 def _strip_qml_block(source: str, header_prefix: str) -> str:

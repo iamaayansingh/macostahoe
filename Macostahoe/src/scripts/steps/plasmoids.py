@@ -453,7 +453,10 @@ def install_desktop_widgets(enabled: bool, selection=None) -> None:
         if result.returncode != 0:
             fail(tr('Liquid Glass desktop widgets could not be unpacked: {error}', error=result.stderr.strip()))
             return
-        from desktop_widget_settings import stage_configuration_route as stage_desktop_widget
+        from desktop_widget_settings import (
+            stage_configuration_route as stage_desktop_widget,
+            stage_embedded_widget,
+        )
         from weather_panel_settings import PLUGIN as WEATHER_PANEL, stage_configuration_route
         # Validate any explicitly selected widget IDs (mapping battery sizes to org.kde.mac-tahoe-liquid-kde.*),
         # while always installing the full widget pack so Notification Center widgets (clock-square, calendar, etc.) remain available.
@@ -485,6 +488,7 @@ def install_desktop_widgets(enabled: bool, selection=None) -> None:
                 stage_configuration_route(entry)
             else:
                 stage_desktop_widget(entry)
+                stage_embedded_widget(entry)
             if preexisting or owned_assets.has_record(name, target):
                 # Preserve the complete pre-installer package, including local edits.
                 owned_assets.install(name, entry, target, lambda src, dst: install_tree(src, dst, name))

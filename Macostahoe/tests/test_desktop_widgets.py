@@ -77,8 +77,14 @@ def test_migrated_desktop_widget_settings_retire_per_instance_optics(tmp_path):
         assert 'scope: "component", correction: "flip", widgetSurface: true' in glass
         assert "readonly property alias widgetSurface: glass" in updated
         assert "glass.darkenSurface" in glass
+        assert "_embeddedWallpaperProxy" in glass
         assert "widgetSurface.widgetForeground" in palette
         assert "contrastMaterial.invalidate()" not in glass
+        embedded = package / "contents/ui/EmbeddedWidget.qml"
+        assert embedded.is_file()
+        embedded_text = embedded.read_text()
+        assert "import org.kde.plasma.plasmoid" not in embedded_text
+        assert "PlasmoidItem {" not in embedded_text
         # A stepped second hand keeps an idle desktop from redrawing every frame.
         assert "interval: 16\n" not in updated
         if variant in SECOND_SWEEPS:

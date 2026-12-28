@@ -101,6 +101,9 @@ def test_install_copies_globalmenu_runtime_qml(tmp_path, monkeypatch):
     monkeypatch.setattr(globalmenu, "LEGACY_QML_MODULES_USER", ())
 
     _stub_sudo_helpers(monkeypatch)
+    stale_shadow = home / ".local/share/mac-tahoe-liquid-kde/qt6-plugins/plasma/applets/org.kde.mac.tahoe.liquid.globalmenu.so"
+    stale_shadow.parent.mkdir(parents=True, exist_ok=True)
+    stale_shadow.write_bytes(b"stale")
 
     calls = []
     monkeypatch.setattr(globalmenu, "qdbus_call", lambda *args: calls.append(args) or True)
@@ -110,6 +113,7 @@ def test_install_copies_globalmenu_runtime_qml(tmp_path, monkeypatch):
     globalmenu.install()
 
     assert not failures, failures
+    assert not stale_shadow.exists()
     assert calls == [("org.kde.kded6", "/kded", "org.kde.kded6.loadModule", "appmenu")]
     expected_so = fake_plugins / "plasma/applets/org.kde.mac.tahoe.liquid.globalmenu.so"
     expected_qml = fake_qml / "plasma/applet/org/kde/mac/tahoe/liquid/globalmenu"
