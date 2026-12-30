@@ -53,14 +53,29 @@ Canvas {
         }
 
         if (kind === "laptop") {
-            ctx.lineWidth = 1.8;
-            rrect(4, 5.5, 16, 10.5, 1.8);
+            ctx.lineWidth = 1.6;
+            rrect(4.2, 5.2, 15.6, 10.6, 1.8);
+            ctx.save();
+            ctx.globalAlpha = 0.26;
+            ctx.fill();
+            ctx.restore();
             ctx.stroke();
             ctx.beginPath();
-            ctx.moveTo(2, 18.2);
-            ctx.lineTo(22, 18.2);
+            ctx.moveTo(1.8, 17.8);
+            ctx.lineTo(22.2, 17.8);
             ctx.lineWidth = 2.0;
             ctx.stroke();
+        } else if (kind === "case") {
+            // AirPods / wireless earbuds charging case with lid line & LED dot.
+            rrect(4.2, 5.6, 15.6, 12.8, 4.0);
+            ctx.fill();
+            ctx.save();
+            ctx.globalCompositeOperation = "destination-out";
+            ctx.fillRect(4.0, 9.5, 16.0, 1.05);
+            ctx.beginPath();
+            ctx.arc(12.0, 13.0, 1.05, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
         } else if (kind === "phone") {
             ctx.lineWidth = 1.8;
             rrect(6.5, 2.5, 11, 19, 2.6);
@@ -92,16 +107,37 @@ Canvas {
             rrect(16.6, 12.0, 4.0, 7.4, 2.0);
             ctx.fill();
         } else if (kind === "earbuds") {
+            // Left earbud tilted slightly inward with acoustic vent & driver details
+            ctx.save();
+            ctx.translate(7.7, 9.5);
+            ctx.rotate(-0.18);
             ctx.beginPath();
-            ctx.arc(7.6, 9.2, 3.0, 0, Math.PI * 2);
+            ctx.arc(-0.3, -1.3, 3.25, 0, Math.PI * 2);
             ctx.fill();
-            rrect(6.5, 11.4, 2.3, 7.2, 1.1);
+            rrect(-0.8, 0.8, 2.3, 7.6, 1.1);
             ctx.fill();
+            ctx.globalCompositeOperation = "destination-out";
             ctx.beginPath();
-            ctx.arc(16.4, 9.2, 3.0, 0, Math.PI * 2);
+            ctx.arc(-1.6, -1.8, 0.9, 0, Math.PI * 2);
+            ctx.arc(0.9, -0.7, 0.55, 0, Math.PI * 2);
             ctx.fill();
-            rrect(15.2, 11.4, 2.3, 7.2, 1.1);
+            ctx.restore();
+
+            // Right earbud mirrored
+            ctx.save();
+            ctx.translate(16.3, 9.5);
+            ctx.rotate(0.18);
+            ctx.beginPath();
+            ctx.arc(0.3, -1.3, 3.25, 0, Math.PI * 2);
             ctx.fill();
+            rrect(-1.5, 0.8, 2.3, 7.6, 1.1);
+            ctx.fill();
+            ctx.globalCompositeOperation = "destination-out";
+            ctx.beginPath();
+            ctx.arc(1.6, -1.8, 0.9, 0, Math.PI * 2);
+            ctx.arc(-0.9, -0.7, 0.55, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
         } else if (kind === "mouse") {
             ctx.lineWidth = 1.8;
             rrect(6.5, 3.0, 11, 18, 5.5);
@@ -112,15 +148,19 @@ Canvas {
             ctx.lineWidth = 1.8;
             ctx.stroke();
         } else if (kind === "keyboard") {
-            ctx.lineWidth = 1.7;
-            rrect(2.5, 6.5, 19, 11, 2.0);
-            ctx.stroke();
+            rrect(2.2, 6.0, 19.6, 12.0, 2.2);
+            ctx.fill();
+            ctx.save();
+            ctx.globalCompositeOperation = "destination-out";
             for (let r = 0; r < 2; ++r) {
-                for (let c = 0; c < 5; ++c) {
-                    ctx.fillRect(5.2 + c * 3.0, 9.2 + r * 3.0, 1.8, 1.6);
+                for (let c = 0; c < 6; ++c) {
+                    ctx.fillRect(4.0 + c * 2.75, 8.2 + r * 2.8, 1.85, 1.75);
                 }
             }
-            ctx.fillRect(7.5, 15.0, 9.0, 1.4);
+            ctx.fillRect(4.0, 14.0, 2.4, 1.8);
+            ctx.fillRect(7.4, 14.0, 9.2, 1.8);
+            ctx.fillRect(17.6, 14.0, 2.4, 1.8);
+            ctx.restore();
         } else if (kind === "gamepad") {
             ctx.lineWidth = 1.8;
             rrect(3.0, 7.2, 18, 10.5, 5.0);

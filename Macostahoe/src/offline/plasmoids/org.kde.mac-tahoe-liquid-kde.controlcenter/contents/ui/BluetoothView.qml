@@ -19,7 +19,22 @@ ColumnLayout {
     spacing: 2
     Layout.preferredWidth: 280
     readonly property bool powered: Bluetooth.Manager.bluetoothOperational && !Bluetooth.Manager.bluetoothBlocked
+    readonly property var primaryAdapter: Bluetooth.Manager.adapters.length > 0 ? Bluetooth.Manager.adapters[0] : null
+    readonly property bool discovering: !!primaryAdapter && primaryAdapter.discovering
     readonly property bool lightMode: Kirigami.Theme.textColor.r * 0.2126 + Kirigami.Theme.textColor.g * 0.7152 + Kirigami.Theme.textColor.b * 0.0722 < 0.5
+    function toggleDiscovery() {
+        if (!primaryAdapter) return;
+        if (primaryAdapter.discovering) primaryAdapter.stopDiscovery();
+        else primaryAdapter.startDiscovery();
+    }
+    onSettingsPageChanged: {
+        if (settingsPage && powered && primaryAdapter && !primaryAdapter.discovering)
+            primaryAdapter.startDiscovery();
+    }
+    Component.onDestruction: {
+        if (settingsPage && primaryAdapter && primaryAdapter.discovering)
+            primaryAdapter.stopDiscovery();
+    }
     function deviceSymbol(icon) {
         if (/headset|headphone|audio-head/.test(icon)) return "audio-headphones-symbolic";
         if (/phone/.test(icon)) return "phone-symbolic";
@@ -84,6 +99,63 @@ ColumnLayout {
         Layout.leftMargin: 6
         opacity: view.Window.window?.fixedForeground?.a ? 1 : 0.65
         plainText: i18n("No paired devices")
+    }
+    StatusMenuDivider { visible: view.settingsPage && view.powered }
+    RowLayout {
+        visible: view.settingsPage && view.powered
+        Layout.fillWidth: true
+        Layout.leftMargin: 6
+        Layout.rightMargin: 6
+        Layout.topMargin: 4
+        ControlLabel {
+            Layout.fillWidth: true
+            text: view.discovering ? i18n("Nearby Devices (Scanning…)") : i18n("Nearby Devices")
+            opacity: 0.75
+        }
+        SettingsLink {
+            text: view.discovering ? i18n("Stop Scan") : i18n("Add Device Scan")
+            module: ""
+            implicitHeight: 26
+            leftPadding: 8; rightPadding: 8
+            onClicked: view.toggleDiscovery()
+            background: Rectangle { radius: 6; color: Kirigami.Theme.textColor; opacity: parent.hovered ? 0.12 : 0.05 }
+            contentItem: ControlLabel { text: parent.text; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+        }
+    }
+    ColumnLayout {
+        id: nearbyRows
+        Layout.fillWidth: true
+        spacing: view.spacing
+        visible: view.settingsPage && view.powered && children.some(row => row.device && !row.device.paired && !!row.device.name)
+        Repeater {
+            model: view.settingsPage ? devices : null
+            delegate: StatusMenuRow {
+                objectName: "bluetoothNearbyRow"
+                required property var model
+                readonly property var device: model.Device
+                Layout.fillWidth: true
+                visible: view.settingsPage && view.powered && !!device && !device.paired && !!device.name
+                text: device ? device.name : ""
+                symbol: view.deviceSymbol(device ? device.icon : "")
+                detail: i18n("Pair")
+                busy: false
+                onClicked: {
+                    if (!device) return;
+                    const call = device.pair();
+                    if (call && call.finished) {
+                        call.finished.connect(() => { if (device.paired) device.connectToDevice(); });
+                    }
+                }
+            }
+        }
+    }
+    WrappedStatusLabel {
+        visible: view.settingsPage && view.serviceAvailable && view.powered && !nearbyRows.visible
+        Layout.fillWidth: true
+        Layout.leftMargin: 6
+        Layout.bottomMargin: 4
+        opacity: view.Window.window?.fixedForeground?.a ? 1 : 0.65
+        plainText: view.discovering ? i18n("Searching for nearby Bluetooth devices…") : i18n("No nearby devices found. Click Add Device Scan to search.")
     }
     StatusMenuDivider { visible: !view.settingsPage }
     SettingsLink {

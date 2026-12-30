@@ -110,7 +110,7 @@ PlasmoidItem {
     readonly property real dockVisualHeight: iconsOnly && !vertical
         ? (MacMenuBar.MenuBarController.dockHeight > 0
             ? MacMenuBar.MenuBarController.dockHeight
-            : Math.max(40, Math.min(140, Number(Plasmoid.configuration.dockSize) || Math.round(tasks.height) || 68)))
+            : Math.max(24, Math.min(140, Number(Plasmoid.configuration.dockSize) || Math.round(tasks.height) || 68)))
         : tasks.height
 
     Binding {
@@ -123,7 +123,7 @@ PlasmoidItem {
     readonly property int dockTopHeadroom: {
         if (!iconsOnly || vertical || !dockPanelBackground || !refPanelFrame || !parabolicMagnificationEnabled)
             return 0;
-        const cell = Math.max(32, NativeLauncher.DockMetrics.effectiveCellWidth);
+        const cell = Math.max(24, NativeLauncher.DockMetrics.effectiveCellWidth);
         const scale = 1.0 + dockPeakExtraScale;
         const lift = dockVisualHeight * dockPeakExtraScale / 15.0;
         const neededAboveBottom = scale * cell + lift + 20;
@@ -135,7 +135,7 @@ PlasmoidItem {
         ? Math.round(dockVisualHeight + dockTopHeadroom)
         : 0
     onDockDesiredThicknessChanged: {
-        if (dockDesiredThickness >= 40)
+        if (dockDesiredThickness >= 24)
             MacMenuBar.MenuBarController.setDockPanelThickness(dockDesiredThickness);
     }
 
@@ -505,7 +505,7 @@ PlasmoidItem {
         ? NativeLauncher.DockMetrics.customMagnification
         : Number(Plasmoid.configuration.dockMagnification)
     readonly property real dockPeakExtraScale: Math.max(
-        0.0, Math.max(1.0, Math.min(2.5, effectiveDockMagnification / 100.0)) - 1.0)
+        0.0, Math.max(1.0, Math.min(3.0, effectiveDockMagnification / 100.0)) - 1.0)
     readonly property real leftSidePad: iconsOnly && !vertical ? NativeLauncher.DockMetrics.leftEdgeExtra(tasks) : 0
     readonly property real rightSidePad: iconsOnly && !vertical ? NativeLauncher.DockMetrics.rightEdgeExtra(tasks) : 0
 

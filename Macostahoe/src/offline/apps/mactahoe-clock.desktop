@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Clock
+GenericName=World Clock, Alarms, Stopwatch & Timers
+Comment=macOS Tahoe Clock with World Clock, Alarms, Stopwatch, and Radial Timers
+Exec=@CLOCK_BIN@
+Icon=mactahoe-clock
+Terminal=false
+Categories=Utility;Clock;
+Keywords=clock;world clock;alarms;stopwatch;timers;countdown;
+StartupWMClass=mactahoe-clock
+StartupNotify=false

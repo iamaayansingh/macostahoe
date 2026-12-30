@@ -52,6 +52,8 @@ def _classify_kind(text: str, default: str = "headphones") -> str:
         return "tablet"
     if any(k in t for k in ("watch", "band", "fitbit", "garmin")):
         return "watch"
+    if "case" in t and any(k in t for k in ("buds", "airpod", "earpod", "airdope", "tws", "earbud", "charging")):
+        return "case"
     if any(k in t for k in ("buds", "airpod", "earpod", "airdope", "tws", "earbud")):
         return "earbuds"
     if any(k in t for k in ("speaker", "boom", "soundbar")):

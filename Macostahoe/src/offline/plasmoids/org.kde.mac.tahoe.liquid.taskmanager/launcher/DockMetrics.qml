@@ -19,6 +19,7 @@ QtObject {
     // Custom Dock settings backed by ~/.config/mac-tahoe-menubar.json
     readonly property int customIconSize: MenuBar.MenuBarController.dockIconSize
     readonly property int customSpacing: MenuBar.MenuBarController.dockSpacing
+    readonly property int customHoverGap: MenuBar.MenuBarController.dockHoverGap
     readonly property int customWidthPadding: MenuBar.MenuBarController.dockWidthPadding
     readonly property int customMagnification: MenuBar.MenuBarController.dockMagnification
     readonly property bool hoverExpandEnabled: MenuBar.MenuBarController.dockHoverExpand
@@ -27,6 +28,7 @@ QtObject {
 
     onCustomIconSizeChanged: schedule()
     onCustomSpacingChanged: schedule()
+    onCustomHoverGapChanged: schedule()
     onCustomWidthPaddingChanged: schedule()
     onHoverExpandEnabledChanged: schedule()
     onDockScreenWChanged: schedule()
@@ -50,10 +52,14 @@ QtObject {
     readonly property real waveExtraScale: wavePeakExtraScale
 
     // Static outer layout reserve inside PanelView so hovering NEVER resizes the Wayland window width.
-    // Tight cap (~0.56 * extraScale * cell + 10) gives snug expansion without shooting to screen edges.
     readonly property real effectiveCellWidth: allocatedCellSize > 0 ? allocatedCellSize : waveCellWidth
+    readonly property real hoverGapBoost: wavePeakExtraScale <= 0.01
+        ? 0.0
+        : (customHoverGap >= 0
+            ? customHoverGap
+            : Math.max(4.0, (customSpacing >= 0 ? customSpacing * 0.65 : 4.0) + Math.min(20.0, wavePeakExtraScale * 9.0)))
     readonly property real maxExpandSide: hoverExpandEnabled && wavePeakExtraScale > 0.01
-        ? Math.round((wavePeakExtraScale * Math.max(36, effectiveCellWidth) * 0.84 + 10) / 2) * 2
+        ? Math.round(((1.6 * (wavePeakExtraScale * Math.max(24, effectiveCellWidth) + hoverGapBoost)) + 16) / 2) * 2
         : 0.0
     readonly property real defaultSidePadding: effectiveCellWidth > 0 && dockVisualHeight > effectiveCellWidth
         ? Math.max(8, Math.round((dockVisualHeight - effectiveCellWidth) / 2) + 1)
@@ -64,13 +70,13 @@ QtObject {
         if (!hoverExpandEnabled || !waveWindow || waveProgress <= 0.001 || wavePeakExtraScale <= 0.01)
             return 0.0;
         const _tick = wavePointerX + waveProgress;
-        const cellW = Math.max(32, effectiveCellWidth);
+        const cellW = Math.max(20, effectiveCellWidth);
         const bounds = baseBounds(waveWindow);
         const leftRestEdge = bounds[0] + baseSidePadding + maxExpandSide;
         const cxL = leftRestEdge + 0.5 * cellW;
         const fL = waveFactorAt(waveWindow, cxL);
         const rawPushL = Math.max(0.0, -rawShiftAt(waveWindow, cxL));
-        const need = rawPushL + 0.50 * wavePeakExtraScale * fL * cellW;
+        const need = rawPushL + 0.50 * wavePeakExtraScale * fL * cellW + 4.0 * fL;
         return Math.max(0.0, Math.min(maxExpandSide, need));
     }
 
@@ -78,13 +84,13 @@ QtObject {
         if (!hoverExpandEnabled || !waveWindow || waveProgress <= 0.001 || wavePeakExtraScale <= 0.01)
             return 0.0;
         const _tick = wavePointerX + waveProgress;
-        const cellW = Math.max(32, effectiveCellWidth);
+        const cellW = Math.max(20, effectiveCellWidth);
         const bounds = baseBounds(waveWindow);
         const rightRestEdge = bounds[1] - baseSidePadding - maxExpandSide;
         const cxR = rightRestEdge - 0.5 * cellW;
         const fR = waveFactorAt(waveWindow, cxR);
         const rawPushR = Math.max(0.0, rawShiftAt(waveWindow, cxR));
-        const need = rawPushR + 0.50 * wavePeakExtraScale * fR * cellW;
+        const need = rawPushR + 0.50 * wavePeakExtraScale * fR * cellW + 4.0 * fR;
         return Math.max(0.0, Math.min(maxExpandSide, need));
     }
 
@@ -94,16 +100,25 @@ QtObject {
     readonly property real glassTrimLeft: hoverExpandEnabled ? Math.max(0.0, maxExpandSide - waveExpandLeft) : 0.0
     readonly property real glassTrimRight: hoverExpandEnabled ? Math.max(0.0, maxExpandSide - waveExpandRight) : 0.0
 
+    Behavior on wavePointerX {
+        id: wavePointerBehavior
+        enabled: root.waveHovered && root.wavePointerX >= 0 && wavePointerBehavior.targetValue >= 0
+        NumberAnimation {
+            duration: 55
+            easing.type: Easing.OutCubic
+        }
+    }
+
     Behavior on waveProgress {
         NumberAnimation {
-            duration: 150
+            duration: 185
             easing.type: Easing.OutCubic
         }
     }
 
     Behavior on waveHoverFactor {
         NumberAnimation {
-            duration: 150
+            duration: 185
             easing.type: Easing.OutCubic
         }
     }
@@ -142,14 +157,16 @@ QtObject {
     function waveFactorAt(win, centerX) {
         if (!win || win !== waveWindow || waveProgress <= 0.001 || wavePointerX < -0.5 || !isFinite(centerX))
             return 0.0;
-        const cellW = Math.max(24, waveCellWidth);
-        const distance = Math.abs(centerX - wavePointerX) / cellW;
-        const maxReach = 2.9;
+        const cellW = Math.max(20, waveCellWidth);
+        const sp = preferredSpacing(dockVisualHeight > 0 ? dockVisualHeight : cellW);
+        const pitch = cellW + sp;
+        const distance = Math.abs(centerX - wavePointerX) / pitch;
+        const maxReach = 3.2;
         if (!isFinite(distance) || distance >= maxReach)
             return 0.0;
         const u = distance / maxReach;
         const cosine = 0.5 * (1.0 + Math.cos(Math.PI * u));
-        return Math.max(0.0, Math.min(1.0, waveProgress * Math.pow(cosine, 1.35)));
+        return Math.max(0.0, Math.min(1.0, waveProgress * cosine));
     }
 
     function baseBounds(win) {
@@ -219,21 +236,23 @@ QtObject {
     }
 
     function rawShiftAt(win, centerX) {
-        if (!win || win !== waveWindow || waveProgress <= 0.001 || wavePeakExtraScale <= 0.0 || wavePointerX < -0.5 || !isFinite(centerX))
+        if (!win || win !== waveWindow || waveProgress <= 0.001 || (wavePeakExtraScale <= 0.0 && hoverGapBoost <= 0.0) || wavePointerX < -0.5 || !isFinite(centerX))
             return 0.0;
-        const cellW = Math.max(24, waveCellWidth);
-        const diff = (centerX - wavePointerX) / cellW;
-        const reach = 2.9;
+        const cellW = Math.max(20, waveCellWidth);
+        const sp = preferredSpacing(dockVisualHeight > 0 ? dockVisualHeight : cellW);
+        const pitch = cellW + sp;
+        const diff = (centerX - wavePointerX) / pitch;
+        const reach = 3.2;
         const t = Math.max(-1.0, Math.min(1.0, diff / reach));
         const integral = 0.5 * (t + Math.sin(Math.PI * t) / Math.PI) * reach;
-        return integral * (0.52 * wavePeakExtraScale * cellW * waveProgress);
+        return integral * ((wavePeakExtraScale * cellW + hoverGapBoost) * waveProgress);
     }
 
     function waveShiftAt(win, centerX) {
         const raw = rawShiftAt(win, centerX);
         if (raw === 0.0 && (!win || win !== waveWindow || waveProgress <= 0.001))
             return 0.0;
-        const cellW = Math.max(24, waveCellWidth);
+        const cellW = Math.max(20, waveCellWidth);
         const bounds = pillBounds(win);
         const pillLeft = bounds[0];
         const pillRight = bounds[1];
@@ -363,9 +382,9 @@ QtObject {
             const pref = preferredCellSize(thickness);
             const screenLen = vertical ? dockScreenH : dockScreenW;
             const spacingTotal = manager.taskManager ? Math.max(0, manager.count - 1) * manager.spacing : 0;
-            const estCell = Math.min(pref, Math.max(36, (screenLen - 160) / count));
+            const estCell = Math.min(pref, Math.max(24, (screenLen - 160) / count));
             const maxExpand = (!vertical && hoverExpandEnabled && wavePeakExtraScale > 0.01)
-                ? Math.round((wavePeakExtraScale * estCell * 0.84 + 10) / 2) * 2
+                ? Math.round(((1.6 * (wavePeakExtraScale * estCell + hoverGapBoost)) + 16) / 2) * 2
                 : 0;
             const edgeReserve = !vertical ? (maxExpand * 2 + baseSidePadding * 2) : 0;
             const separatorReserve = !vertical ? Math.round(pref * 0.55) : 0;

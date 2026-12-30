@@ -24,6 +24,7 @@ DEFAULT_CONFIG = {
     "dock_height": 0,
     "dock_icon_size": 0,
     "dock_spacing": -1,
+    "dock_hover_gap": -1,
     "dock_width_padding": -1,
     "dock_magnification": 0,
     "dock_hover_expand": True,
@@ -40,7 +41,7 @@ def load_config() -> dict:
                             "liquid_glass_tinted", "dock_hover_expand"):
                     if isinstance(loaded.get(key), bool):
                         data[key] = loaded[key]
-                for key in ("dock_height", "dock_icon_size", "dock_spacing", "dock_width_padding", "dock_magnification"):
+                for key in ("dock_height", "dock_icon_size", "dock_spacing", "dock_hover_gap", "dock_width_padding", "dock_magnification"):
                     if isinstance(loaded.get(key), int):
                         data[key] = loaded[key]
                 if loaded.get("menubar_foreground") in ("auto", "white", "black"):
@@ -94,10 +95,10 @@ def sync_plasma_dock(height: int | None = None, magnification: int | None = None
         "      w.currentConfigGroup = ['General'];",
     ]
     if height is not None:
-        h = max(44, min(140, int(height)))
+        h = max(24, min(140, int(height)))
         lines.append(f"      w.writeConfig('dockSize', {h});")
     if magnification is not None:
-        m = max(100, min(250, int(magnification)))
+        m = max(100, min(300, int(magnification)))
         lines.append(f"      w.writeConfig('dockMagnification', {m});")
     lines.extend([
         "      w.reloadConfig();",
@@ -105,7 +106,7 @@ def sync_plasma_dock(height: int | None = None, magnification: int | None = None
         "  }",
     ])
     if height is not None:
-        h = max(44, min(140, int(height)))
+        h = max(24, min(140, int(height)))
         lines.append(f"  if (isDock) p.height = {h};")
     lines.append("}")
     subprocess.run(
@@ -146,15 +147,17 @@ def main() -> int:
     parser.add_argument("--dock-transparent", choices=("on", "off", "toggle"),
                         help="Shortcut to switch bottom Dock between transparent and automatic Water/Normal/Frosted glass.")
     parser.add_argument("--dock-height", type=int,
-                        help="Set Dock height in px (44..140, or 0 for panel default).")
+                        help="Set Dock height in px (24..140, or 0 for panel default).")
     parser.add_argument("--dock-icon-size", type=int,
-                        help="Set custom Dock icon size in px (28..128, or 0 for proportional auto).")
+                        help="Set custom Dock icon size in px (20..128, or 0 for proportional auto).")
     parser.add_argument("--dock-spacing", type=int,
                         help="Set custom Dock icon gap in px (0..32, or -1 for proportional auto).")
+    parser.add_argument("--dock-hover-gap", type=int,
+                        help="Set extra Dock icon separation while magnified on hover (0..32, or -1 for auto).")
     parser.add_argument("--dock-width-pad", type=int,
                         help="Set extra Dock horizontal side padding in px (0..80, or -1 for auto).")
     parser.add_argument("--dock-magnification", type=int,
-                        help="Set Dock hover magnification percentage (100..250, or 0 to follow panel config).")
+                        help="Set Dock hover magnification percentage (100..300, or 0 to follow panel config).")
     parser.add_argument("--dock-hover-expand", choices=("on", "off", "toggle"),
                         help="Expand Dock pill width on hover so edge icons stay inside the Dock.")
     parser.add_argument("--appearance", choices=("light", "dark", "auto"),
@@ -222,17 +225,21 @@ def main() -> int:
     plasma_h = None
     plasma_mag = None
     if args.dock_height is not None:
-        cfg["dock_height"] = 0 if args.dock_height <= 0 else max(44, min(140, args.dock_height))
+        cfg["dock_height"] = 0 if args.dock_height <= 0 else max(24, min(140, args.dock_height))
         if cfg["dock_height"] > 0:
             plasma_h = cfg["dock_height"]
         changed = True
 
     if args.dock_icon_size is not None:
-        cfg["dock_icon_size"] = 0 if args.dock_icon_size <= 0 else max(28, min(128, args.dock_icon_size))
+        cfg["dock_icon_size"] = 0 if args.dock_icon_size <= 0 else max(20, min(128, args.dock_icon_size))
         changed = True
 
     if args.dock_spacing is not None:
         cfg["dock_spacing"] = -1 if args.dock_spacing < 0 else max(0, min(32, args.dock_spacing))
+        changed = True
+
+    if args.dock_hover_gap is not None:
+        cfg["dock_hover_gap"] = -1 if args.dock_hover_gap < 0 else max(0, min(32, args.dock_hover_gap))
         changed = True
 
     if args.dock_width_pad is not None:
@@ -240,7 +247,7 @@ def main() -> int:
         changed = True
 
     if args.dock_magnification is not None:
-        plasma_mag = 150 if args.dock_magnification <= 0 else max(100, min(250, args.dock_magnification))
+        plasma_mag = 150 if args.dock_magnification <= 0 else max(100, min(300, args.dock_magnification))
         cfg["dock_magnification"] = 0
         changed = True
 
@@ -276,7 +283,7 @@ def main() -> int:
         args.show_background, args.reduce_transparency, args.increase_contrast,
         args.liquid_glass, args.foreground, args.menu_style, args.dock_style, args.dock_transparent,
         args.dock_height is not None, args.dock_icon_size is not None,
-        args.dock_spacing is not None, args.dock_width_pad is not None,
+        args.dock_spacing is not None, args.dock_hover_gap is not None, args.dock_width_pad is not None,
         args.dock_magnification is not None, args.dock_hover_expand is not None,
         args.appearance,
     )):

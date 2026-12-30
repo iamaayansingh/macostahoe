@@ -1048,9 +1048,9 @@ def update_status() -> dict[str, object]:
     pieces so GUI and CLI never disagree. Network failures and the
     MAC_TAHOE_NO_UPDATE_CHECK opt-out resolve to ``reachable=False``
     rather than raising — a flaky GitHub must never break the window."""
-    from cli import _official_checkout
+    from cli import _official_checkout, _git_root
     current = read_version()
-    if (REPO_ROOT / ".git").exists() and not (REPO_ROOT / ".golden-gate-ready").is_file() and not _official_checkout():
+    if _git_root() is not None and not (REPO_ROOT / ".golden-gate-ready").is_file() and not _official_checkout():
         return dict(current=current, latest="", available=False, reachable=False, managed_externally=True)
     details = {}
     latest = fetch_latest_release(details=details)
@@ -1091,7 +1091,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--mode", choices=("install", "settings"), default="install",
                         help="Open guided installation or installed settings.")
     from control_settings import CONTROLS as control_pages
-    parser.add_argument("--section", choices=("appearance", "general", "updates", "language", "restoration", "theme", "desktop", "widgets", "preferences", "dock_bar", "windows",
+    parser.add_argument("--section", choices=("appearance", "general", "account", "about", "storage", "passwords", "lock_screen", "updates", "language", "restoration", "theme", "desktop", "widgets", "preferences", "dock_bar", "windows",
                                              "acrylic_glass", "weather_panel", "desktop_widget", "applications", "startup",
                                              "display", "siri", "spotlight", "support", *control_pages),
                         help="Section to open in settings mode.")

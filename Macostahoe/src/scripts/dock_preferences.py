@@ -74,7 +74,7 @@ CHOICES = {
     "wheelEnabled": dict(enumerate(("Do nothing", "Cycle through all tasks",
                                     "Cycle through the hovered task’s windows", "Adjust the hovered task’s volume"))),
 }
-RANGES = {"dockSize": (40, 140), "dockMagnification": (100, 250), "maxStripes": (1, 99)}
+RANGES = {"dockSize": (24, 140), "dockMagnification": (100, 300), "maxStripes": (1, 99)}
 ICONS_ONLY = {"macOSDockIcons", "dockSize", "dockMagnification"}
 TASKS_ONLY = {"taskMaxWidth", "groupPopups", "onlyGroupWhenFull", "separateLaunchers", "hideLauncherOnStart"}
 

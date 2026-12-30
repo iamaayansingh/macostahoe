@@ -133,7 +133,7 @@ PlasmaCore.ToolTipArea {
     readonly property real dockWaveFactor: dockWaveEligible
         ? tasksRoot.magnificationFactorForIndex(index) : 0.0
     readonly property real configuredDockScale: Math.max(
-        1.0, Math.min(2.5, (NativeLauncher.DockMetrics.customMagnification > 0
+        1.0, Math.min(3.0, (NativeLauncher.DockMetrics.customMagnification > 0
             ? NativeLauncher.DockMetrics.customMagnification
             : Number(Plasmoid.configuration.dockMagnification)) / 100.0))
     readonly property real reducedDockScale: configuredDockScale

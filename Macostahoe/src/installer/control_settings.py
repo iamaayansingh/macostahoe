@@ -22,7 +22,7 @@ VIEWS = {
 ACTIONS = {
     # Notification history and job tracking belong to the running Plasma shell.
     "notifications": ("Notifications", "bell", "Notification Settings…", ("systemsettings", "kcm_notifications")),
-    "sharing": ("AirDrop", "airdrop-off", "AirDrop Settings…", ("mactahoe-airdrop", "settings")),
+    "sharing": ("File Sharing", "airdrop-off", "AirDrop Settings…", ("mactahoe-airdrop", "settings")),
     "overview": ("Overview", "stage-manager", "Overview", (
         "dbus-send", "--session", "--type=method_call", "--dest=org.kde.kglobalaccel", "/component/kwin",
         "org.kde.kglobalaccel.Component.invokeShortcut", "string:Overview")),
@@ -540,6 +540,9 @@ def add_controls(window, page, title=None):
         local = Path.home() / ".local/bin" / command
         if local.is_file():
             return str(local)
+        repo_cmd = Path(__file__).resolve().parents[1] / "offline/apps" / command
+        if repo_cmd.is_file():
+            return str(repo_cmd)
         return shutil.which(command)
 
     def action_button(title, command, callback):
@@ -572,13 +575,207 @@ def add_controls(window, page, title=None):
 
     label, _, title, command = ACTIONS[page]
     if page == "sharing":
-        def share():
-            files, _ = QFileDialog.getOpenFileNames(window, window.t("AirDrop"))
-            airdrop_bin = _resolve_cmd("mactahoe-airdrop")
-            if files and airdrop_bin:
-                QProcess.startDetached(airdrop_bin, ["send", *files])
-        action("Files", "Share via AirDrop…", "mactahoe-airdrop", share)
+        _add_sharing_controls(window, panel, column, _resolve_cmd)
+        return
     action(label, title, command[0], lambda: QProcess.startDetached(_resolve_cmd(command[0]) or command[0], list(command[1:])))
+
+
+def _add_sharing_controls(window, panel, column, resolve_cmd):
+    import json
+    import socket
+    import subprocess
+    from PyQt6.QtCore import QProcess, Qt
+    from PyQt6.QtWidgets import (
+        QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QSpinBox, QVBoxLayout, QWidget,
+    )
+    from wizard_window import (
+        SETTINGS_ROW_INSET, GlassButton, GlassComboBox, SettingsSwitch, relative_font,
+    )
+
+    airdrop_bin = resolve_cmd("mactahoe-airdrop")
+    prefs_path = Path.home() / ".local/share/org.localsend.localsend_app/shared_preferences.json"
+    prefs = {}
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                prefs = loaded
+        except (OSError, ValueError):
+            pass
+
+    status = {
+        "receiving": False,
+        "quick_save": str(prefs.get("flutter.ls_quick_save") or "off"),
+        "alias": str(prefs.get("flutter.ls_alias") or socket.gethostname() or "Tahoe"),
+        "port": int(prefs.get("flutter.ls_port") or 53317),
+        "save_dir": str(prefs.get("flutter.ls_destination") or (Path.home() / "Downloads")),
+    }
+    if airdrop_bin:
+        try:
+            proc = subprocess.run([airdrop_bin, "status"], capture_output=True, text=True, timeout=2)
+            if proc.returncode == 0 and proc.stdout.strip():
+                parsed = json.loads(proc.stdout)
+                if isinstance(parsed, dict):
+                    status.update(parsed)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+
+    def divider():
+        line = QFrame()
+        line.setObjectName("generalDivider")
+        line.setFixedHeight(1)
+        return line
+
+    def add_row(layout, title_text, control, subtitle_text=""):
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 6, 0, 6)
+        row.setSpacing(12)
+        col = QVBoxLayout()
+        col.setSpacing(1)
+        title_lbl = window.label(title_text)
+        title_lbl.setFont(relative_font(window, .78, title_lbl.font().weight()))
+        col.addWidget(title_lbl)
+        if subtitle_text:
+            sub_lbl = window.label(subtitle_text)
+            sub_lbl.setProperty("mutedText", True)
+            sub_lbl.setWordWrap(True)
+            sub_lbl.setFont(relative_font(window, .72))
+            col.addWidget(sub_lbl)
+        row.addLayout(col, 1)
+        row.addWidget(control)
+        layout.addLayout(row)
+
+    column.setSpacing(2)
+    recv_switch = SettingsSwitch("")
+    recv_switch.setObjectName("sharingReceivingSwitch")
+    recv_switch.setChecked(bool(status.get("receiving")))
+
+    def toggle_receiving():
+        if not airdrop_bin:
+            return
+        cmd = "start-receiving" if recv_switch.isChecked() else "stop-receiving"
+        try:
+            res = subprocess.run([airdrop_bin, cmd], capture_output=True, text=True, timeout=5)
+            data = json.loads(res.stdout) if res.stdout.strip() else {}
+            if res.returncode != 0 and isinstance(data, dict) and data.get("message"):
+                QMessageBox.warning(window, window.t("File Sharing"), data["message"])
+            if isinstance(data, dict) and "receiving" in data:
+                recv_switch.setChecked(bool(data["receiving"]))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            QMessageBox.warning(window, window.t("File Sharing"), str(exc))
+
+    recv_switch.clicked.connect(toggle_receiving)
+    add_row(
+        column,
+        "AirDrop Receiving",
+        recv_switch,
+        "Allow nearby devices to discover this Mac and send files via LocalSend",
+    )
+    column.addWidget(divider())
+
+    quick_combo = GlassComboBox()
+    quick_combo.addItem(window.t("Ask Every Time (Off)"), "off")
+    quick_combo.addItem(window.t("Paired Devices Only"), "paired")
+    quick_combo.addItem(window.t("Everyone (Auto-Accept)"), "on")
+    qidx = quick_combo.findData(status.get("quick_save", "off"))
+    if qidx >= 0:
+        quick_combo.setCurrentIndex(qidx)
+    add_row(column, "Auto-Accept", quick_combo)
+
+    # Preferences & Transfer card
+    prefs_card = window.option_card()
+    pcol = QVBoxLayout(prefs_card)
+    pcol.setContentsMargins(SETTINGS_ROW_INSET, 8, SETTINGS_ROW_INSET, 8)
+    pcol.setSpacing(2)
+
+    alias_edit = QLineEdit(str(status.get("alias", "")))
+    alias_edit.setObjectName("sharingAliasEdit")
+    alias_edit.setFixedWidth(190)
+    add_row(pcol, "Device Name", alias_edit)
+    pcol.addWidget(divider())
+
+    port_spin = QSpinBox()
+    port_spin.setRange(1024, 65535)
+    port_spin.setValue(int(status.get("port", 53317)))
+    add_row(pcol, "Port", port_spin)
+    pcol.addWidget(divider())
+
+    dir_holder = QWidget()
+    dir_row = QHBoxLayout(dir_holder)
+    dir_row.setContentsMargins(0, 0, 0, 0)
+    dir_row.setSpacing(6)
+    dir_edit = QLineEdit(str(status.get("save_dir", "")))
+    dir_edit.setFixedWidth(170)
+    browse_btn = GlassButton("…")
+    browse_btn.setFixedWidth(34)
+
+    def browse_folder():
+        picked = QFileDialog.getExistingDirectory(window, window.t("Select Save Folder"), dir_edit.text())
+        if picked:
+            dir_edit.setText(picked)
+
+    browse_btn.clicked.connect(browse_folder)
+    dir_row.addWidget(dir_edit)
+    dir_row.addWidget(browse_btn)
+    add_row(pcol, "Save Folder", dir_holder)
+    window.body.addWidget(prefs_card)
+
+    # Bottom actions
+    actions_row = QHBoxLayout()
+    actions_row.setSpacing(8)
+    send_btn = GlassButton(window.t("Share Files via AirDrop…"))
+    send_btn.setEnabled(airdrop_bin is not None)
+
+    def share_files():
+        files, _ = QFileDialog.getOpenFileNames(window, window.t("AirDrop"))
+        if files and airdrop_bin:
+            QProcess.startDetached(airdrop_bin, ["send", *files])
+
+    send_btn.clicked.connect(share_files)
+    actions_row.addWidget(send_btn)
+
+    open_ls_btn = GlassButton(window.t("Open LocalSend"))
+    open_ls_btn.setEnabled(airdrop_bin is not None)
+    open_ls_btn.clicked.connect(lambda: airdrop_bin and QProcess.startDetached(airdrop_bin, ["open-localsend"]))
+    actions_row.addWidget(open_ls_btn)
+    actions_row.addStretch()
+
+    save_status = window.label("")
+    save_status.setProperty("mutedText", True)
+    save_status.setFont(relative_font(window, .74))
+    actions_row.addWidget(save_status)
+
+    save_btn = GlassButton(window.t("Save"))
+    save_btn.accented = True
+
+    def save_sharing_prefs():
+        data = {}
+        if prefs_path.is_file():
+            try:
+                loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except (OSError, ValueError):
+                pass
+        data.update({
+            "flutter.ls_alias": alias_edit.text().strip() or socket.gethostname() or "Tahoe",
+            "flutter.ls_port": int(port_spin.value()),
+            "flutter.ls_quick_save": str(quick_combo.currentData() or "off"),
+            "flutter.ls_destination": dir_edit.text().strip() or str(Path.home() / "Downloads"),
+        })
+        prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        prefs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        if recv_switch.isChecked() and airdrop_bin:
+            try:
+                subprocess.run([airdrop_bin, "stop-receiving"], capture_output=True, timeout=3)
+                subprocess.run([airdrop_bin, "start-receiving"], capture_output=True, timeout=3)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        save_status.setText(window.t("Saved"))
+
+    save_btn.clicked.connect(save_sharing_prefs)
+    actions_row.addWidget(save_btn)
+    window.body.addLayout(actions_row)
 
 
 def prepare_control_views(window):
@@ -718,6 +915,32 @@ def configure_view(window, page, panel, view, root):
             root.setProperty("serviceAvailable", bool(owner and owner.isValid() and owner.value()))
         watcher.serviceOwnerChanged.connect(update_service)
         update_service()
+        if page == "wifi" and hasattr(root, "passwordNeeded"):
+            from PyQt6.QtWidgets import QInputDialog, QLineEdit
+
+            def prompt_wifi_password(ssid):
+                password, ok = QInputDialog.getText(
+                    window,
+                    window.t("Wi-Fi"),
+                    window.t("Enter password for {ssid}").format(ssid=ssid),
+                    QLineEdit.EchoMode.Password,
+                )
+                if not ok or not password:
+                    return
+                nmcli = shutil.which("nmcli")
+                if not nmcli:
+                    root.setProperty("error", window.t("nmcli is required to connect to secured networks"))
+                    return
+                proc = QProcess(view)
+                def done(code, _status):
+                    if code != 0:
+                        err = bytes(proc.readAllStandardError()).decode("utf-8", "replace").strip()
+                        root.setProperty("error", err or window.t("Could not connect to {ssid}").format(ssid=ssid))
+                    proc.deleteLater()
+                proc.finished.connect(done)
+                proc.start(nmcli, ["device", "wifi", "connect", ssid, "password", password])
+
+            root.passwordNeeded.connect(prompt_wifi_password)
         module = "kcm_bluetooth" if page == "bluetooth" else "kcm_networkmanagement"
         title = "Bluetooth Settings…" if page == "bluetooth" else "Wi-Fi Settings…"
         settings = GlassButton(window.t(title) + " ↗")

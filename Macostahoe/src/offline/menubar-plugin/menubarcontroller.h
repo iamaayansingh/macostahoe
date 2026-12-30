@@ -39,6 +39,7 @@ class MenuBarController : public QObject
     Q_PROPERTY(int dockHeight READ dockHeight NOTIFY stateChanged)
     Q_PROPERTY(int dockIconSize READ dockIconSize NOTIFY stateChanged)
     Q_PROPERTY(int dockSpacing READ dockSpacing NOTIFY stateChanged)
+    Q_PROPERTY(int dockHoverGap READ dockHoverGap NOTIFY stateChanged)
     Q_PROPERTY(int dockWidthPadding READ dockWidthPadding NOTIFY stateChanged)
     Q_PROPERTY(int dockMagnification READ dockMagnification NOTIFY stateChanged)
     Q_PROPERTY(bool dockHoverExpand READ dockHoverExpand NOTIFY stateChanged)
@@ -68,6 +69,7 @@ public:
     int dockHeight() const { return m_dockHeight; }
     int dockIconSize() const { return m_dockIconSize; }
     int dockSpacing() const { return m_dockSpacing; }
+    int dockHoverGap() const { return m_dockHoverGap; }
     int dockWidthPadding() const { return m_dockWidthPadding; }
     int dockMagnification() const { return m_dockMagnification; }
     bool dockHoverExpand() const { return m_dockHoverExpand; }
@@ -144,6 +146,7 @@ private:
     int m_dockHeight = 0;
     int m_dockIconSize = 0;
     int m_dockSpacing = -1;
+    int m_dockHoverGap = -1;
     int m_dockWidthPadding = -1;
     int m_dockMagnification = 0;
     bool m_dockHoverExpand = true;

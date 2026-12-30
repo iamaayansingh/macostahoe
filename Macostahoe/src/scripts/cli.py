@@ -399,6 +399,7 @@ def parse_args(argv: list[str]) -> ParsedArgs:
 TAHOE_REPOSITORY = "iamaayansingh/macostahoe"
 TAHOE_FETCH_URL = f"https://github.com/{TAHOE_REPOSITORY}.git"
 GITHUB_RELEASES_URL = f"https://api.github.com/repos/{TAHOE_REPOSITORY}/releases"
+UPDATES_MANIFEST_URL = f"https://raw.githubusercontent.com/{TAHOE_REPOSITORY}/main/Macostahoe/updates.json"
 
 
 def parse_semver(version: str) -> tuple[int, int, int, int, int]:
@@ -411,15 +412,115 @@ def parse_semver(version: str) -> tuple[int, int, int, int, int]:
     return (int(major), int(minor), int(patch or 0), int(candidate is None), int(candidate or 0))
 
 
+def _parse_release_summary(body: str) -> str:
+    if not isinstance(body, str) or not body.strip():
+        return ""
+    lines: list[str] = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("Update summary: "):
+            line = line.removeprefix("Update summary: ").strip()
+        elif line.startswith("#"):
+            line = line.lstrip("#").strip()
+        if line.startswith(("- ", "* ")):
+            line = "• " + line[2:].strip()
+        if line:
+            lines.append(line)
+        if len(lines) >= 15:
+            break
+    return "\n".join(lines)[:1200]
+
+
+def _fetch_manifest_updates(experimental: bool = False, timeout: float = 4.0) -> dict | None:
+    import urllib.request
+    req = urllib.request.Request(
+        UPDATES_MANIFEST_URL,
+        headers={"Accept": "application/json", "Accept-Encoding": "gzip",
+                 "Cache-Control": "no-cache", "User-Agent": "mac-tahoe-liquid-kde-installer"},
+    )
+    try:
+        payload = json.loads(_github_read(req, max(timeout, 4.0)))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    releases = payload.get("releases")
+    if not isinstance(releases, list):
+        return None
+    best = ""
+    versions: list[str] = []
+    summaries: dict[str, str] = {}
+    apply_targets: dict[str, list[str]] = {}
+    for entry in releases:
+        if not isinstance(entry, dict):
+            continue
+        ver = str(entry.get("version", "")).strip().lstrip("vV")
+        if not re.fullmatch(r"\d+\.\d+\.\d+", ver):
+            continue
+        ch = str(entry.get("channel", "recommended")).strip().lower()
+        if not experimental and ch == "experimental":
+            continue
+        versions.append(ver)
+        title = str(entry.get("title", "")).strip()
+        fixes = entry.get("fixes")
+        lines: list[str] = []
+        if title:
+            lines.append(title)
+        if isinstance(fixes, list):
+            for item in fixes:
+                text = str(item).strip()
+                if text:
+                    lines.append(text if text.startswith("• ") else f"• {text}")
+        elif isinstance(entry.get("summary"), str) and entry["summary"].strip():
+            lines.append(entry["summary"].strip())
+        summaries[ver] = "\n".join(lines)[:1200]
+        applies = entry.get("apply")
+        if isinstance(applies, list):
+            apply_targets[ver] = [str(a).strip() for a in applies if str(a).strip()]
+        if parse_semver(ver) > parse_semver(best):
+            best = ver
+    return {
+        "best": best,
+        "versions": versions,
+        "summaries": summaries,
+        "apply_targets": apply_targets,
+    }
+
+
 def fetch_latest_release(timeout: float = 2.5, *, details: dict | None = None) -> str | None:
-    """Highest eligible published version, empty if none, or None on lookup failure."""
+    """Highest eligible published version from updates.json on main (no GitHub Releases needed)."""
     if (os.environ.get("MAC_TAHOE_NO_UPDATE_CHECK", "").lower() == "true"
             or os.environ.get("GOLDEN_GATE_TAHOE_SOURCE")):
         if details is not None:
             details["error"] = "Update checks disabled by local configuration."
         return None
     from release_updates import channel
-    return published_version(GITHUB_RELEASES_URL, channel() == "experimental", timeout, details)
+    experimental = channel() == "experimental"
+
+    manifest = _fetch_manifest_updates(experimental=experimental, timeout=max(timeout, 4.0))
+    if manifest is None:
+        if details is not None:
+            details["error"] = "Could not reach updates.json on GitHub."
+        return None
+
+    versions = list(manifest["versions"])
+    summaries = dict(manifest["summaries"])
+    apply_targets = dict(manifest["apply_targets"])
+    best = ""
+    for ver in versions:
+        if parse_semver(ver) > parse_semver(best):
+            best = ver
+
+    if details is not None:
+        details["versions"] = versions
+        details["summaries"] = summaries
+        details["apply_targets"] = apply_targets
+        if best:
+            details["description"] = summaries.get(best, "")
+            details["source"] = "manifest"
+    return best
 
 
 def _github_read(request, timeout):
@@ -468,14 +569,10 @@ def published_version(url, experimental=False, timeout=10, details=None):
             tag = release.get("tag_name")
             if (isinstance(tag, str) and re.fullmatch(r"v\d+\.\d+\.\d+", tag)
                     and release.get("draft") is False and isinstance(release.get("prerelease"), bool)
-                    and (experimental or (release["prerelease"] is False
-                        and release.get("name") in {f"{tag} (Recommended)", f"{tag} (LTS)"}))):
+                    and (experimental or release["prerelease"] is False)):
+                summary = _parse_release_summary(release.get("body") or "")
                 if details is not None:
                     details.setdefault("versions", []).append(tag[1:])
-                    body = release.get("body") or ""
-                    first_line = body.splitlines()[0] if isinstance(body, str) and body else ""
-                    summary = (first_line.removeprefix("Update summary: ").strip()[:320]
-                               if first_line.startswith("Update summary: ") else "")
                     details.setdefault("summaries", {})[tag[1:]] = summary
                 if parse_semver(tag) <= parse_semver(best):
                     continue
@@ -531,15 +628,24 @@ def check_for_updates(verbose: bool = False, inline: bool = False) -> bool:
     return False
 
 
+def _git_root() -> Path | None:
+    if (REPO_ROOT / ".git").exists():
+        return REPO_ROOT
+    if REPO_ROOT.name == "Macostahoe" and (REPO_ROOT.parent / ".git").exists():
+        return REPO_ROOT.parent
+    return None
+
+
 def _git(*args: str, capture: bool = False):
     """Run git in the repo as the invoking user — pulling as root would leave
     root-owned objects. Returns the CompletedProcess, or None on failure."""
-    if not have("git"):
+    git_root = _git_root()
+    if git_root is None or not have("git"):
         return None
     try:
         return run_user(
             ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0",
-             "-C", str(REPO_ROOT), *args],
+             "-C", str(git_root), *args],
             check=False,
             capture_output=capture,
             text=True,
@@ -551,7 +657,7 @@ def _git(*args: str, capture: bool = False):
 
 def _official_checkout() -> bool:
     from repository_history import _canonical_origin
-    if not (REPO_ROOT / ".git").exists():
+    if _git_root() is None:
         return False
     for args in (("remote", "get-url", "origin"), ("ls-remote", "--get-url", TAHOE_FETCH_URL)):
         result = _git(*args, capture=True)
@@ -563,7 +669,7 @@ def _official_checkout() -> bool:
 def _repo_is_clean_git_checkout() -> bool:
     """True only when REPO_ROOT is a git working tree with no uncommitted
     changes — never auto-pull over local edits."""
-    if not (REPO_ROOT / ".git").exists():
+    if _git_root() is None:
         return False
     inside = _git("rev-parse", "--is-inside-work-tree", capture=True)
     if inside is None or inside.returncode != 0 or inside.stdout.strip() != "true":
@@ -596,13 +702,14 @@ def auto_update_and_reexec(argv: list[str], prog: str = "install") -> None:
                 warn(f'Git maintenance could not finish: {exc}')
 
 
-def _update_tarball_checkout(latest: str) -> int:
+def _update_tarball_checkout(latest: str, *, branch: str = "") -> int:
     import tarfile
     import urllib.request
-    tar_url = f"https://github.com/{TAHOE_REPOSITORY}/archive/refs/tags/v{latest}.tar.gz"
+    tar_url = (f"https://github.com/{TAHOE_REPOSITORY}/archive/refs/heads/{branch}.tar.gz"
+               if branch else f"https://github.com/{TAHOE_REPOSITORY}/archive/refs/tags/v{latest}.tar.gz")
     req = urllib.request.Request(tar_url, headers={"User-Agent": "mac-tahoe-installer"})
     with tempfile.TemporaryDirectory(prefix="mttkde-update-") as tmp:
-        archive = Path(tmp) / f"v{latest}.tar.gz"
+        archive = Path(tmp) / f"update-{latest}.tar.gz"
         try:
             with urllib.request.urlopen(req, timeout=60) as resp, archive.open("wb") as out:
                 shutil.copyfileobj(resp, out)
@@ -612,6 +719,10 @@ def _update_tarball_checkout(latest: str) -> int:
                 strip = next(iter(roots)) + "/" if len(roots) == 1 else ""
                 for member in members:
                     rel = member.name[len(strip):] if strip and member.name.startswith(strip) else member.name
+                    if rel == "Macostahoe":
+                        continue
+                    if rel.startswith("Macostahoe/"):
+                        rel = rel[len("Macostahoe/"):]
                     if not rel or rel.startswith("/") or ".." in Path(rel).parts:
                         continue
                     dest = (REPO_ROOT / rel).resolve()
@@ -631,12 +742,43 @@ def _update_tarball_checkout(latest: str) -> int:
         except (OSError, tarfile.TarError, ValueError) as exc:
             print(f"Update download failed: {exc}", file=sys.stderr)
             return 1
-    print(f"Updated to v{latest}.")
     return 0
 
 
+def _apply_post_update(apply_targets: list[str], latest: str) -> None:
+    """Sync user-space apps, plasmoids, and launcher records after a settings update."""
+    try:
+        import settings_launcher
+        settings_launcher.install(REPO_ROOT)
+        settings_launcher.record_installed_version(REPO_ROOT, latest)
+    except Exception as exc:
+        warn(f"Settings launcher refresh skipped: {exc}")
+
+    targets = set(apply_targets or ["apps", "settings"])
+    if "apps" in targets:
+        try:
+            from steps import apps as apps_step
+            apps_step.install_tahoe_helpers()
+        except Exception as exc:
+            warn(f"Apps sync skipped: {exc}")
+
+    if "plasmoids" in targets:
+        src_plasmoids = OFFLINE_DIR / "plasmoids"
+        dst_plasmoids = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "plasma/plasmoids"
+        if src_plasmoids.is_dir():
+            for pkg in src_plasmoids.iterdir():
+                if pkg.is_dir() and pkg.name.startswith("org.kde.mac-tahoe-liquid-kde.") and (pkg / "metadata.json").is_file():
+                    shutil.copytree(pkg, dst_plasmoids / pkg.name, dirs_exist_ok=True)
+
+    if "lockscreen" in targets:
+        lock_src = OFFLINE_DIR / "lockscreen/LockScreenUi.qml"
+        lock_dst = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml"
+        if lock_src.is_file() and lock_dst.parent.is_dir():
+            shutil.copy2(lock_src, lock_dst)
+
+
 def _update_published_checkout(argv: list[str], prog: str, *, update_only: bool = False) -> int:
-    has_git = (REPO_ROOT / ".git").exists()
+    has_git = _git_root() is not None
     if has_git and not _official_checkout():
         if update_only:
             print("This copy is updated by its package or fork maintainer.", file=sys.stderr)
@@ -647,7 +789,7 @@ def _update_published_checkout(argv: list[str], prog: str, *, update_only: bool 
     if not re.fullmatch(r"\d+\.\d+(?:\.\d+|rc[1-9]\d*)", current):
         return 1
     details = {}
-    latest = fetch_latest_release(details=details) if update_only else fetch_latest_release()
+    latest = fetch_latest_release(details=details) if update_only else fetch_latest_release(details=details)
     from repository_cache import hint
     hint(TAHOE_REPOSITORY, latest)
     if latest is None:
@@ -660,8 +802,16 @@ def _update_published_checkout(argv: list[str], prog: str, *, update_only: bool 
         return 0
     if not re.fullmatch(r"\d+\.\d+(?:\.\d+|rc[1-9]\d*)", latest):
         return 1
+
+    apply_targets = details.get("apply_targets", {}).get(latest, ["apps", "plasmoids", "settings"])
+    from_manifest = details.get("source") == "manifest"
+
     if not has_git:
-        return _update_tarball_checkout(latest)
+        rc = _update_tarball_checkout(latest, branch="main" if from_manifest else "")
+        if rc == 0:
+            _apply_post_update(apply_targets, latest)
+            print(f"Updated to v{latest}.")
+        return rc
 
     if not _repo_is_clean_git_checkout():
         note(tr('Update available: {current} → {latest}', current=current, latest=latest))
@@ -678,14 +828,16 @@ def _update_published_checkout(argv: list[str], prog: str, *, update_only: bool 
 
     partial = git_ok('config', '--get', 'remote.origin.partialclonefilter')
     filtering = ['--filter=blob:none'] if partial is not None and partial.stdout.strip() == 'blob:none' else []
-    fetched = _git("fetch", "--no-tags", *filtering, TAHOE_FETCH_URL, "refs/tags/v" + latest, capture=True)
+    fetch_ref = "refs/heads/main" if from_manifest else ("refs/tags/v" + latest)
+    fetched = _git("fetch", "--no-tags", *filtering, TAHOE_FETCH_URL, fetch_ref, capture=True)
     if fetched is None or fetched.returncode:
         reason = fetched.stderr.strip() if fetched is not None else "Git unavailable or fetch timed out."
         warn(f"Git fetch: {reason}")
         return 1
     target = git_ok("rev-parse", "FETCH_HEAD^{commit}")
     commit = target.stdout.strip() if target is not None else ""
-    version = git_ok("show", commit + ":VERSION") if re.fullmatch(r"[0-9a-f]{40}", commit) else None
+    version_path = "Macostahoe/VERSION" if _git_root() != REPO_ROOT else "VERSION"
+    version = git_ok("show", commit + ":" + version_path) if re.fullmatch(r"[0-9a-f]{40}", commit) else None
     if version is None or version.stdout.strip() != latest:
         warn(tr('Could not verify the published update — keeping the current checkout'))
         return 1
@@ -696,10 +848,11 @@ def _update_published_checkout(argv: list[str], prog: str, *, update_only: bool 
     if (not _official_checkout() or not _repo_is_clean_git_checkout()
             or git_ok("merge", "--ff-only", "--no-overwrite-ignore", commit) is None):
         warn(tr('Could not apply the published update — keeping the current checkout'))
-        print(f"  https://github.com/{TAHOE_REPOSITORY}/releases/tag/v" + latest)
+        print(f"  https://github.com/{TAHOE_REPOSITORY}/commits/main")
         return 1
 
     if update_only:
+        _apply_post_update(apply_targets, latest)
         print(f"Updated to v{latest}.")
         return 0
 

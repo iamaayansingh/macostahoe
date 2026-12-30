@@ -28,11 +28,13 @@ BATTERY_NAMES = {
     "batteries-small": "Batteries (Small)",
     "batteries-medium": "Batteries (Medium)",
     "batteries-large": "Batteries (Large)",
+    "reminders": "Reminders",
 }
 BATTERY_SIZES = {
     "org.kde.mac-tahoe-liquid-kde.batteries-small": [176, 176],
     "org.kde.mac-tahoe-liquid-kde.batteries-medium": [368, 176],
     "org.kde.mac-tahoe-liquid-kde.batteries-large": [368, 368],
+    "org.kde.mac-tahoe-liquid-kde.reminders": [368, 176],
 }
 MARKER = "Desktop Widget Settings integration"
 NAMES = {

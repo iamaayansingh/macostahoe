@@ -142,28 +142,34 @@ SECTIONS = {
 }
 SETTINGS_PAGES = {
     "general": ("General", "settings", ()),
+    "account": ("Apple Account", "lock", ()),
+    "about": ("About", "help", ()),
+    "storage": ("Storage", "dock", ()),
+    "coming_soon": ("Coming Soon", "settings", ()),
     "language": ("Language", "language", ()),
     "updates": ("Software Update", "settings", ()),
     "restoration": ("Restoration", "power", ()),
     **SECTIONS,
     "lock_screen": ("Lock Screen", "lock", ()),
+    "passwords": ("Passwords", "lock", ()),
     "applications": ("Applications & Startup", "apps", ("files", "firefox", "boot")),
     **CONTROL_PAGES,
 }
 # Keep desktop navigation independent of the guided install and summary order.
 SIDEBAR_ORDER = (
     "wifi", "bluetooth", "sharing", "battery",
-    "general", "theme", "dock_bar", "display", "desktop", "lock_screen", "widgets", "windows",
+    "general", "theme", "dock_bar", "display", "desktop", "lock_screen", "passwords", "widgets", "windows",
     "siri", "spotlight", "notifications", "volume",
 )
 MATERIAL_PAGES = {"material-editor": "Acrylic Glass"}
-GENERAL_PAGES = ("updates", "language", "applications", "startup", "preferences", "restoration")
+GENERAL_PAGES = ("account", "about", "storage", "coming_soon", "updates", "language", "applications", "startup", "preferences", "restoration")
 SIDEBAR_COLORS = {
     "siri": "url(#assistanceTile)", "spotlight": "#168cf4",
     "updates": "#168cf4", "language": "#168cf4", "restoration": "#168cf4",
+    "account": "#0a84ff", "about": "#818187", "storage": "#818187", "coming_soon": "#818187",
     "wifi": "#168cf4", "bluetooth": "#168cf4", "sharing": "#168cf4", "battery": "#37bd57",
     "general": "#818187", "theme": "#44444a", "dock_bar": "#424248", "display": "#158cf3",
-    "desktop": "#29abdc", "lock_screen": "#2563eb", "widgets": "#8162ce", "windows": "#477cb5",
+    "desktop": "#29abdc", "lock_screen": "#2563eb", "passwords": "#6e6e73", "widgets": "#8162ce", "windows": "#477cb5",
     "notifications": "#ee4945", "volume": "#ee365e", "applications": "#168cf4",
     "startup": "#77777e", "preferences": "#77777e",
 }
@@ -2357,7 +2363,10 @@ class InstallerWindow(OpaqueSurface):
         search_row.setContentsMargins(0, 0, 8, 0)
         search_row.addWidget(self.search)
         sidebar.addLayout(search_row)
-        sidebar.addSpacing(12)
+        sidebar.addSpacing(8)
+        self.profile_card = self._build_sidebar_profile_card()
+        sidebar.addWidget(self.profile_card)
+        sidebar.addSpacing(6)
         self.section_list = QVBoxLayout()
         self.section_list.setSpacing(2)
         section_scroll = QScrollArea()
@@ -2701,6 +2710,61 @@ class InstallerWindow(OpaqueSurface):
                 self.search.clear()
             self.render()
 
+    def _build_sidebar_profile_card(self):
+        from general_settings import read_account_profile, circular_avatar_pixmap
+
+        _, display_name, _ = read_account_profile()
+
+        card = QPushButton()
+        card.setObjectName("settingsProfileCard")
+        card.setFlat(True)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        card.setFixedHeight(56)
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.setStyleSheet(
+            "QPushButton#settingsProfileCard {"
+            "  background: transparent; border: none; border-radius: 9px; padding: 0px; text-align: left;"
+            "}"
+            "QPushButton#settingsProfileCard:hover { background: rgba(128, 128, 128, 28); }"
+        )
+        card.clicked.connect(lambda: self.navigate_settings("account"))
+
+        row = QHBoxLayout(card)
+        row.setContentsMargins(6, 7, 8, 7)
+        row.setSpacing(10)
+
+        avatar_sz = 40
+        self.profile_avatar_lbl = QLabel()
+        self.profile_avatar_lbl.setFixedSize(avatar_sz, avatar_sz)
+        self.profile_avatar_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.profile_avatar_lbl.setPixmap(circular_avatar_pixmap(self, avatar_sz))
+        row.addWidget(self.profile_avatar_lbl, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(1)
+        text_col.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self.profile_name_lbl = QLabel(display_name)
+        self.profile_name_lbl.setFont(relative_font(self, .88, QFont.Weight.DemiBold))
+        self.profile_name_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        sub_lbl = QLabel(self.t("Apple Account"))
+        sub_lbl.setProperty("mutedText", True)
+        sub_lbl.setFont(relative_font(self, .74))
+        sub_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        text_col.addWidget(self.profile_name_lbl)
+        text_col.addWidget(sub_lbl)
+        row.addLayout(text_col, 1)
+        return card
+
+    def refresh_sidebar_profile(self):
+        from general_settings import read_account_profile, circular_avatar_pixmap
+
+        _, display_name, _ = read_account_profile()
+        if hasattr(self, "profile_name_lbl"):
+            self.profile_name_lbl.setText(display_name)
+        if hasattr(self, "profile_avatar_lbl"):
+            self.profile_avatar_lbl.setPixmap(circular_avatar_pixmap(self, 40))
+
     def filter_settings(self):
         query = search_text(self.search.text()).split()
         title_matches, other_matches = [], []
@@ -2717,8 +2781,12 @@ class InstallerWindow(OpaqueSurface):
             elif page == "updates":
                 terms += ("Also include experimental updates",)
             elif page == "general":
-                terms += ("Open KDE System Settings", "Use themed settings in the Apple menu",
-                          "Report a bug", "GitHub", "Chip", "Graphics", "Memory", "Startup disk")
+                terms += ("About", "Apple Account", "Profile Picture", "Software Update", "Storage", "AirDrop & Handoff", "Passwords", "Language & Region",
+                          "Login Items & Extensions", "Sharing", "Open KDE System Settings",
+                          "Use themed settings in the Apple menu", "Report a bug", "GitHub",
+                          "Chip", "Graphics", "Memory", "Startup disk")
+            elif page == "passwords":
+                terms += ("Change password", "Login password", "AutoFill", "Apple Account", "Sign-In")
             elif page == "applications":
                 terms += ("System Settings", "KDE", "Service & Startup Manager", "Services", "RAM", "CPU")
             elif page == "theme":
@@ -2731,7 +2799,7 @@ class InstallerWindow(OpaqueSurface):
                 terms += ("Apps preferences", "Activation shortcut")
             elif page == "widgets":
                 terms += ("Weather (Panel)", "Temperature unit",
-                          "Widget settings", "Clock", "Timer", "Photos",
+                          "Widget settings", "Clock", "Timer", "Photos", "Reminders",
                           "Batteries (Small)", "Batteries (Medium)", "Batteries (Large)")
             elif page == "dock_bar":
                 from system_menu_preferences import FORMS as system_menu_forms
@@ -3253,15 +3321,18 @@ class InstallerWindow(OpaqueSurface):
         ])
         self.update_available = status.get("latest", "") if status.get("available") else ""
         self.checking_updates = False
+        current = status.get("current", "")
         self.update_message = ("This copy is updated by its package or fork maintainer." if status.get("managed_externally")
                                else "Could not check for updates." if not status.get("reachable")
-                               else "Up to date" if not self.update_available else "")
+                               else (f"Up to date (v{current} — No new updates)" if current else "Up to date")
+                               if not self.update_available else "")
         if self.page == "updates" and not self.inline_review:
             self.refresh_update_controls()
         elif self.page == "general" and not self.inline_review:
-            from general_settings import refresh_update_badge
+            from general_settings import refresh_update_badge, refresh_general_summary_rows
 
             refresh_update_badge(self)
+            refresh_general_summary_rows(self)
         elif self.page == "welcome":
             self.render()
 
@@ -4204,6 +4275,7 @@ class InstallerWindow(OpaqueSurface):
                 "dock_style": "auto",
                 "dock_icon_size": 0,
                 "dock_spacing": -1,
+                "dock_hover_gap": -1,
                 "dock_width_padding": -1,
                 "dock_hover_expand": True,
             }
@@ -4284,20 +4356,33 @@ class InstallerWindow(OpaqueSurface):
         expand_sw.toggled.connect(lambda on: apply_cli("--dock-hover-expand", "on" if on else "off"))
         form.addWidget(expand_sw)
 
-        def add_int_spin(obj_name, title, flag, minimum, maximum, step, current, suffix, auto_val, auto_label):
+        def add_int_spin(obj_name, title, flag, minimum, maximum, step, current, suffix, auto_val, auto_label, with_slider=False):
+            from acrylic_glass_editor import SettingsSlider
             row = QHBoxLayout()
             lbl = self.label(title)
             row.addWidget(lbl, 1)
+            val = max(minimum, min(maximum, int(current) if current is not None else auto_val))
             spin = GlassSpinBox()
             spin.setObjectName(obj_name)
             spin.setRange(minimum, maximum)
             spin.setSingleStep(step)
             spin.setSuffix(suffix)
             spin.setSpecialValueText(self.t(auto_label))
-            spin.setFixedWidth(max(132, PREFERENCE_SELECTOR_WIDTH // 2 + 24))
-            val = int(current) if current is not None else auto_val
-            spin.setValue(max(minimum, min(maximum, val)))
+            spin.setFixedWidth(max(118, PREFERENCE_SELECTOR_WIDTH // 2 + 12))
+            spin.setValue(val)
             spin.setAccessibleName(lbl.text())
+            if with_slider:
+                slider = SettingsSlider(Qt.Orientation.Horizontal)
+                slider.setObjectName(obj_name + "-slider")
+                slider.setRange(minimum, maximum)
+                slider.setSingleStep(step)
+                slider.setPageStep(max(step, 4))
+                slider.setFixedWidth(135)
+                slider.setValue(val)
+                slider.setAccessibleName(lbl.text())
+                slider.valueChanged.connect(spin.setValue)
+                spin.valueChanged.connect(slider.setValue)
+                row.addWidget(slider)
             spin.valueChanged.connect(lambda v, f=flag: apply_cli(f, str(v)))
             row.addWidget(spin)
             form.addLayout(row)
@@ -4305,7 +4390,9 @@ class InstallerWindow(OpaqueSurface):
         add_int_spin("dock-custom-icon-size", "Custom Dock app icon size", "--dock-icon-size",
                      0, 128, 2, state.get("dock_icon_size", 0), " px", 0, "Auto")
         add_int_spin("dock-custom-spacing", "Custom Dock icon spacing", "--dock-spacing",
-                     -1, 32, 1, state.get("dock_spacing", -1), " px", -1, "Auto")
+                     -1, 32, 1, state.get("dock_spacing", -1), " px", -1, "Auto", with_slider=True)
+        add_int_spin("dock-hover-gap", "Hover icon spread gap", "--dock-hover-gap",
+                     -1, 32, 1, state.get("dock_hover_gap", -1), " px", -1, "Auto", with_slider=True)
         add_int_spin("dock-custom-width-pad", "Dock left & right edge distance", "--dock-width-pad",
                      -1, 80, 1, state.get("dock_width_padding", -1), " px", -1, "Auto")
 
@@ -4381,7 +4468,56 @@ class InstallerWindow(OpaqueSurface):
             # An immediate bus error can finish before the signal is connected.
             QTimer.singleShot(0, finished)
 
+    def page_reminders_widget(self):
+        from control_settings import settings_tabs
+
+        card = self.option_card()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(SETTINGS_ROW_INSET, 8, SETTINGS_ROW_INSET, 8)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        label = self.label("Widget style")
+        label.setFont(relative_font(self, .78, QFont.Weight.Medium))
+        row.addWidget(label, 1)
+        modes = ("liquid", "white", "dark")
+        tabs = settings_tabs(self, "remindersWidgetStyle", "Widget style", ("Liquid Glass", "White", "Dark"))
+        tabs.setObjectName("remindersWidgetStyleTabs")
+
+        reminders_file = Path.home() / ".local/state/mac-tahoe-liquid-kde/reminders.json"
+        current_style = "white"
+        if reminders_file.is_file():
+            try:
+                loaded = json.loads(reminders_file.read_text(encoding="utf-8"))
+                val = str((loaded or {}).get("widget_style") or "white").lower()
+                if val in modes:
+                    current_style = val
+            except (OSError, ValueError):
+                pass
+        tabs.setCurrentIndex(modes.index(current_style))
+
+        def apply_style(index):
+            mode = modes[index] if 0 <= index < len(modes) else "white"
+            rem_bin = Path.home() / ".local/bin/mactahoe-reminders"
+            if rem_bin.is_file():
+                QProcess.startDetached(str(rem_bin), ["widget-style", mode])
+                return
+            try:
+                data = json.loads(reminders_file.read_text(encoding="utf-8")) if reminders_file.is_file() else {}
+                if not isinstance(data, dict):
+                    data = {}
+                data["widget_style"] = mode
+                reminders_file.parent.mkdir(parents=True, exist_ok=True)
+                reminders_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            except OSError:
+                pass
+
+        tabs.currentChanged.connect(apply_style)
+        row.addWidget(tabs)
+        layout.addLayout(row)
+        self.body.addWidget(titled_settings_card(self, self.t("Reminders"), card))
+
     def page_installed_widgets(self):
+        self.page_reminders_widget()
         from desktop_widget_editor import installed_instances
         from desktop_widget_settings import ALL_WIDGET_NAMES, variant_for_plugin
 
@@ -4939,6 +5075,31 @@ class InstallerWindow(OpaqueSurface):
 
         general_page(self, SETTINGS_PAGES["applications"][0])
 
+    def page_about(self):
+        from general_settings import about_page
+
+        about_page(self, SETTINGS_PAGES["applications"][0])
+
+    def page_account(self):
+        from general_settings import apple_account_page
+
+        apple_account_page(self)
+
+    def page_passwords(self):
+        from general_settings import passwords_page
+
+        passwords_page(self)
+
+    def page_storage(self):
+        from general_settings import storage_page
+
+        storage_page(self)
+
+    def page_coming_soon(self):
+        from general_settings import coming_soon_page
+
+        coming_soon_page(self)
+
     def page_language(self):
         label_font = relative_font(self, .78, QFont.Weight.Medium)
         control_font = relative_font(self, .76)
@@ -5071,9 +5232,16 @@ class InstallerWindow(OpaqueSurface):
         self.update_avatar.setVisible(available)
         self.update_edition_label.setVisible(available)
         self.update_edition_label.setText(f"{self.edition} {self.update_available}")
-        lines = [self.t(release["summary"]) for release in self.missing_releases if release["summary"]]
-        self.update_note.setText("\n".join(lines))
-        self.update_note.setVisible(available and bool(lines))
+        note_blocks = []
+        for release in self.missing_releases:
+            summary = self.t(release["summary"]) if release.get("summary") else ""
+            ver = release.get("version", "")
+            if summary and ver and len(self.missing_releases) > 1:
+                note_blocks.append(f"v{ver}\n{summary}")
+            elif summary:
+                note_blocks.append(summary)
+        self.update_note.setText("\n\n".join(note_blocks))
+        self.update_note.setVisible(available and bool(note_blocks))
         status = (self.t("Updating…") if self.updating else self.t("Checking…") if self.checking_updates
                   else self.t(self.update_message) if self.update_message else "")
         if self.cleaning_update:

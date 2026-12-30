@@ -16,7 +16,8 @@ var CATEGORIES = [
     { id: "music",     label: "Music",       icon: "media-playback-start-symbolic", color: "#ff2d55" },
     { id: "weather",   label: "Weather",     icon: "weather-few-clouds",            color: "#0a84ff" },
     { id: "timer",     label: "Timer",       icon: "chronometer",                   color: "#ff9500" },
-    { id: "photos",    label: "Photos",      icon: "image-x-generic",               color: "#32ade6" }
+    { id: "photos",    label: "Photos",      icon: "image-x-generic",               color: "#32ade6" },
+    { id: "reminders", label: "Reminders",   icon: "view-list-symbolic",            color: "#ff3b30" }
 ];
 
 // All macOS Tahoe Liquid KDE widgets matching Liquid KDE Settings -> Widgets + Batteries.
@@ -37,7 +38,8 @@ var CATALOG = [
     { id: "photos",           plugin: "com.jaxparrow07.macoswidgets.photos",           name: "Photos",              subtitle: "Photos",           category: "photos",    size: "small", keywords: "photos pictures gallery image" },
     { id: "batteries-small",  plugin: "org.kde.mac-tahoe-liquid-kde.batteries-small",  name: "Batteries (Small)",   subtitle: "Batteries",        category: "batteries", size: "small", keywords: "battery batteries 4 devices laptop phone adb bluetooth" },
     { id: "batteries-medium", plugin: "org.kde.mac-tahoe-liquid-kde.batteries-medium", name: "Batteries (Medium)",  subtitle: "Batteries",        category: "batteries", size: "wide",  keywords: "battery batteries 4 devices laptop phone adb bluetooth" },
-    { id: "batteries-large",  plugin: "org.kde.mac-tahoe-liquid-kde.batteries-large",  name: "Batteries (Large)",   subtitle: "Batteries",        category: "batteries", size: "large", keywords: "battery batteries list devices laptop phone adb bluetooth" }
+    { id: "batteries-large",  plugin: "org.kde.mac-tahoe-liquid-kde.batteries-large",  name: "Batteries (Large)",   subtitle: "Batteries",        category: "batteries", size: "large", keywords: "battery batteries list devices laptop phone adb bluetooth" },
+    { id: "reminders",        plugin: "org.kde.mac-tahoe-liquid-kde.reminders",        name: "Reminders",           subtitle: "Reminders",        category: "reminders", size: "wide",  keywords: "reminders tasks todo checklist tick list" }
 ];
 
 var COLS = 2;
@@ -85,6 +87,7 @@ function exactDesktopSize(id, cellSize) {
     if (id === "batteries-small") return { width: 172, height: 172 };
     if (id === "batteries-medium") return { width: 364, height: 162 };
     if (id === "batteries-large") return { width: 364, height: 356 };
+    if (id === "reminders") return { width: 364, height: 162 };
     return { width: sz, height: sz };
 }
 

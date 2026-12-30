@@ -1,0 +1,23 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Aayan Singh"
+            }
+        ],
+        "Category": "Utilities",
+        "Description": "Liquid Glass Reminders desktop widget synced with the Reminders app — click checkboxes to tick/untick or click the card to open Reminders.",
+        "EnabledByDefault": true,
+        "FormFactors": [
+            "desktop"
+        ],
+        "Icon": "mactahoe-reminders",
+        "Id": "org.kde.mac-tahoe-liquid-kde.reminders",
+        "License": "GPL-3.0-or-later",
+        "Name": "Reminders",
+        "Version": "1.0",
+        "Website": "https://github.com/iamaayansingh/macostahoe"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

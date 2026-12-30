@@ -425,7 +425,7 @@ void MenuBarController::setDockHoverActive(bool active)
 
 void MenuBarController::setDockPanelThickness(int thickness)
 {
-    const int target = qBound(44, thickness, 320);
+    const int target = qBound(24, thickness, 320);
     m_desiredPanelThickness = target;
     m_thicknessTimer.start();
 }
@@ -677,19 +677,22 @@ void MenuBarController::loadSettings()
     }
 
     const int dh = menuObj.value(QStringLiteral("dock_height")).toInt(0);
-    m_dockHeight = (dh > 0) ? qBound(44, dh, 140) : 0;
+    m_dockHeight = (dh > 0) ? qBound(24, dh, 140) : 0;
 
     const int dis = menuObj.value(QStringLiteral("dock_icon_size")).toInt(0);
-    m_dockIconSize = (dis > 0) ? qBound(28, dis, 128) : 0;
+    m_dockIconSize = (dis > 0) ? qBound(18, dis, 128) : 0;
 
     const int ds = menuObj.value(QStringLiteral("dock_spacing")).toInt(-1);
     m_dockSpacing = (ds >= 0) ? qBound(0, ds, 32) : -1;
+
+    const int dhg = menuObj.value(QStringLiteral("dock_hover_gap")).toInt(-1);
+    m_dockHoverGap = (dhg >= 0) ? qBound(0, dhg, 32) : -1;
 
     const int dwp = menuObj.value(QStringLiteral("dock_width_padding")).toInt(-1);
     m_dockWidthPadding = (dwp >= 0) ? qBound(0, dwp, 80) : -1;
 
     const int dmag = menuObj.value(QStringLiteral("dock_magnification")).toInt(0);
-    m_dockMagnification = (dmag > 0) ? qBound(100, dmag, 250) : 0;
+    m_dockMagnification = (dmag > 0) ? qBound(100, dmag, 300) : 0;
 
     m_dockHoverExpand = menuObj.value(QStringLiteral("dock_hover_expand")).toBool(true);
 }
@@ -1143,6 +1146,7 @@ QVariantMap MenuBarController::status() const
         {QStringLiteral("dock_height"), m_dockHeight},
         {QStringLiteral("dock_icon_size"), m_dockIconSize},
         {QStringLiteral("dock_spacing"), m_dockSpacing},
+        {QStringLiteral("dock_hover_gap"), m_dockHoverGap},
         {QStringLiteral("dock_width_padding"), m_dockWidthPadding},
         {QStringLiteral("dock_magnification"), m_dockMagnification},
         {QStringLiteral("dock_hover_expand"), m_dockHoverExpand},

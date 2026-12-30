@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=macOS Tahoe Calculator with Basic, Scientific, and History modes
+Exec=@CALCULATOR_BIN@
+Icon=mactahoe-calculator
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calculator;math;scientific;arithmetic;
+StartupWMClass=mactahoe-calculator
+StartupNotify=false

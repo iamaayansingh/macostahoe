@@ -54,7 +54,8 @@ Item {
     readonly property var placedIds: layoutItems.map(it => it.id)
     readonly property int boardRows: view.editing ? LayoutData.ROWS : (isCustom && layoutItems.length === 0 ? 1 : LayoutData.occupiedRows(layoutItems))
     readonly property int boardHeight: boardRows * LayoutData.CELL + (boardRows - 1) * LayoutData.GAP
-    readonly property int iconBarOffset: (view.isCustom && view.editing) ? 48 : 0
+    readonly property bool showMicPill: !view.isCustom && !view.editing && view.section === "" && commands.activeMicApp.length > 0
+    readonly property int iconBarOffset: ((view.isCustom && view.editing) ? 48 : 0) + (showMicPill ? 38 : 0)
 
     // Active drag state (from Gallery external drop OR internal live-reflow drag-to-move).
     property string externalDragId: ""
@@ -471,6 +472,7 @@ Item {
         if (section !== "") return [surface(detail)];
         const list = [];
         if (iconPickerBar.visible) list.push(surface(iconPickerBar));
+        if (micPrivacyPill.visible) list.push(surface(micPrivacyPill));
         for (let i = 0; i < tileRepeater.count; ++i) {
             const slot = tileRepeater.itemAt(i);
             if (slot && slot.tileItem && slot.tileItem.visible) {
@@ -515,6 +517,53 @@ Item {
             material: item.contrastMaterial ?? null,
             revision: item.contrastMaterial?.revision ?? 0
         };
+    }
+
+    // Tahoe active microphone privacy pill shown above Control Center when any app uses the mic.
+    ControlPopupTile {
+        id: micPrivacyPill
+        x: grid.x + Math.round((grid.width - width) / 2)
+        y: 12
+        width: Math.min(grid.width, micPillRow.implicitWidth + 20)
+        height: 30
+        cornerRadius: 15
+        padding: 0
+        visible: view.showMicPill
+        surfaceTint: view.componentTint
+        rimReveal: 1
+        rimOpacity: view.rimOpacity
+
+        contentItem: RowLayout {
+            id: micPillRow
+            anchors.centerIn: parent
+            spacing: 7
+
+            Rectangle {
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
+                radius: 10
+                color: "#ff9500"
+
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: 13
+                    height: 13
+                    roundToIconSize: false
+                    source: "audio-input-microphone-symbolic"
+                    isMask: true
+                    color: "#ffffff"
+                }
+            }
+
+            ControlLabel {
+                text: commands.activeMicApp
+                font.family: Style.family
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                Layout.maximumWidth: grid.width - 52
+            }
+        }
     }
 
     // Tahoe "Icon:" picker pill shown cleanly below the top nav bar on custom Control Centers while editing.

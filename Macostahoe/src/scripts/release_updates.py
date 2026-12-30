@@ -63,11 +63,12 @@ def save_local_changes(project):
         raise ValueError("Unknown update checkout")
 
     def git(*args):
-        return subprocess.run(["git", "-C", str(root), *args], check=True, text=True,
+        return subprocess.run(["git", "-C", str(git_root), *args], check=True, text=True,
                               capture_output=True, timeout=120).stdout.strip()
 
+    git_root = root if (root / ".git").exists() else (root.parent if root.name == "Macostahoe" and (root.parent / ".git").exists() else root)
     expected_slug = "iamaayansingh/macostahoe"
-    if (not (root / ".git").exists() or Path(git("rev-parse", "--show-toplevel")) != root
+    if (not (git_root / ".git").exists() or Path(git("rev-parse", "--show-toplevel")) != git_root
             or not _canonical_origin(git("remote", "get-url", "origin"), expected_slug)):
         raise ValueError("The update checkout could not be verified.")
     if git("status", "--porcelain", "--untracked-files=all"):

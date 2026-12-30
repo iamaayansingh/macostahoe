@@ -139,7 +139,7 @@ for (const container of containers) {
                         widget.writeConfig(key, request.changes[key]);
                 }
                 if (request.dock && "dockSize" in request.changes) {
-                    const targetHeight = Math.max(40, Math.min(140, Math.round(Number(request.changes.dockSize))));
+                    const targetHeight = Math.max(24, Math.min(140, Math.round(Number(request.changes.dockSize))));
                     container.currentConfigGroup = ["General"];
                     container.writeConfig("automaticDockScale", false);
                     container.height = targetHeight;
@@ -166,9 +166,9 @@ for (const container of containers) {
         if (request.dock) {
             values._vertical = container.formFactor === "vertical";
             const savedDockSize = widget.readConfig("dockSize", 0);
-            if (typeof savedDockSize === "number" && savedDockSize >= 40)
+            if (typeof savedDockSize === "number" && savedDockSize >= 24)
                 values.dockSize = Math.min(140, Math.round(savedDockSize));
-            else if (typeof container.height === "number" && container.height >= 40)
+            else if (typeof container.height === "number" && container.height >= 24)
                 values.dockSize = Math.min(140, Math.round(container.height));
         }
         result[widget.id] = values;
@@ -215,7 +215,7 @@ def apply(kind, instance, changes):
     actual = _request(kind, instance, changes).get(instance)
     if actual is None or any(
         value != actual.get(key)
-        and not (kind == "dock" and key == "dockSize" and isinstance(actual.get(key), int) and 40 <= actual[key] <= value)
+        and not (kind == "dock" and key == "dockSize" and isinstance(actual.get(key), int) and 24 <= actual[key] <= value)
         and not (type(value) is bool and str(value).lower() == actual.get(key))
         for key, value in changes.items()
     ):

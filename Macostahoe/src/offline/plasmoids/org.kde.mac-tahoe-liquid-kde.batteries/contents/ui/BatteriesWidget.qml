@@ -131,7 +131,7 @@ Item {
         readonly property bool occupied: !!device
         readonly property real pct: occupied ? Math.max(0, Math.min(100, Number(device.percent) || 0)) : 0
         readonly property color arcColor: widget.accentColorFor(device)
-        readonly property real strokeWidth: Math.max(5, Math.round(diameter * 0.095))
+        readonly property real strokeWidth: Math.max(5.5, Math.round(diameter * 0.105))
 
         Item {
             width: ring.diameter
@@ -184,7 +184,7 @@ Item {
             DeviceIcon {
                 visible: ring.occupied
                 anchors.centerIn: parent
-                width: Math.round(ring.diameter * 0.44)
+                width: Math.round(ring.diameter * 0.54)
                 height: width
                 kind: ring.occupied ? (ring.device.kind || "laptop") : "laptop"
                 color: widget.fg
@@ -193,9 +193,9 @@ Item {
             Shape {
                 visible: ring.occupied && Boolean(ring.device.charging)
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: -2
-                width: 7
-                height: 11
+                y: -3
+                width: 8
+                height: 12
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
                     strokeColor: "transparent"
@@ -273,12 +273,12 @@ Item {
     Item {
         visible: widget.variant === "small" && widget.devices.length <= 1
         anchors.fill: parent
-        anchors.margins: 16
+        anchors.margins: 14
 
         BatteryRing {
             x: 0; y: 0
-            width: 78; height: 78
-            diameter: 78
+            width: 82; height: 82
+            diameter: 82
             device: widget.devices.length > 0 ? widget.devices[0] : null
             showPercent: false
         }
@@ -301,15 +301,15 @@ Item {
         visible: widget.variant === "small" && widget.devices.length > 1
         anchors.centerIn: parent
         columns: 2
-        rowSpacing: 10
-        columnSpacing: 10
+        rowSpacing: 8
+        columnSpacing: 8
 
         Repeater {
             model: 4
             delegate: BatteryRing {
                 required property int index
-                width: 66; height: 66
-                diameter: 66
+                width: 70; height: 70
+                diameter: 70
                 device: index < widget.devices.length ? widget.devices[index] : null
                 showPercent: false
             }
@@ -320,14 +320,14 @@ Item {
     Row {
         visible: widget.variant === "medium"
         anchors.centerIn: parent
-        spacing: 14
+        spacing: 11
 
         Repeater {
             model: 4
             delegate: BatteryRing {
                 required property int index
-                width: 72; height: 112
-                diameter: 70
+                width: 78; height: 116
+                diameter: 74
                 device: index < widget.devices.length ? widget.devices[index] : null
                 showPercent: true
             }

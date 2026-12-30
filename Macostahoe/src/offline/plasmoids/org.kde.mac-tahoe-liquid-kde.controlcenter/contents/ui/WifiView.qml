@@ -14,6 +14,7 @@ Page {
     id: view
     property bool settingsPage: false
     property bool serviceAvailable: true
+    signal passwordNeeded(string ssid)
     title: ""
     spacing: 4
     Layout.preferredWidth: 280
@@ -24,7 +25,20 @@ Page {
     property var connections: available
     property var statusConnections: networks
     property string error: ""
-    property bool otherNetworksExpanded: false
+    property bool otherNetworksExpanded: settingsPage
+    onSettingsPageChanged: {
+        otherNetworksExpanded = settingsPage;
+        if (settingsPage && wirelessAvailable && !handler.scanning)
+            handler.requestScan();
+    }
+    onWirelessAvailableChanged: {
+        if (settingsPage && wirelessAvailable && !handler.scanning)
+            handler.requestScan();
+    }
+    Component.onCompleted: {
+        if (settingsPage && wirelessAvailable && !handler.scanning)
+            handler.requestScan();
+    }
     readonly property bool wirelessAvailable: devices.wirelessDeviceAvailable && wireless.wirelessHwEnabled && wireless.wirelessEnabled
     readonly property bool lightMode: Kirigami.Theme.textColor.r * 0.2126 + Kirigami.Theme.textColor.g * 0.7152 + Kirigami.Theme.textColor.b * 0.0722 < 0.5
     Network.AvailableDevices { id: nativeDevices }
@@ -42,7 +56,10 @@ Page {
             handler.deactivateConnection(network.ConnectionPath, network.DevicePath);
         else if (network.ConnectionPath)
             handler.activateConnection(network.ConnectionPath, network.DevicePath, network.SpecificPath);
-        else handler.addAndActivateConnection(network.DevicePath, network.SpecificPath);
+        else if (view.settingsPage && network.SecurityType !== undefined && network.SecurityType !== Network.Enums.NoneSecurity && (network.Ssid || network.Name))
+            view.passwordNeeded(network.Ssid || network.Name);
+        else
+            handler.addAndActivateConnection(network.DevicePath, network.SpecificPath);
     }
     MacSwitchHeader {
         id: toggle

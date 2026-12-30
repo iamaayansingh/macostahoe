@@ -69,11 +69,12 @@ def published_snapshot(root, repository):
         if repository in hints:
             latest = hints[repository]
         else:
-            request = urllib.request.Request(f'https://api.github.com/repos/{repository}/releases/latest',
-                       headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'mac-tahoe-installer'})
+            request = urllib.request.Request(
+                f'https://raw.githubusercontent.com/{repository}/main/Macostahoe/updates.json',
+                headers={'Accept': 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': 'mac-tahoe-installer'})
             with urllib.request.urlopen(request, timeout=5) as response:
-                release = json.loads(response.read(1024 * 1024))
-            latest = release.get('tag_name', '').removeprefix('v')
+                manifest = json.loads(response.read(1024 * 1024))
+            latest = str(manifest.get('latest') or '').removeprefix('v')
         if version(latest) is None or (root / 'VERSION').read_text().strip() != latest:
             return None
         advertisement = _checked(root, 'ls-remote', f'https://github.com/{repository}.git',
@@ -85,7 +86,7 @@ def published_snapshot(root, repository):
                 return None
             refs[name] = oid
         tag = 'refs/tags/v' + latest
-        commit = refs.get(tag + '^{}', refs.get(tag))
+        commit = refs.get(tag + '^{}', refs.get(tag)) or refs.get('refs/heads/main')
         if commit != _checked(root, 'rev-parse', 'HEAD'):
             return None
         return PublishedSnapshot(repository, latest, commit, refs)

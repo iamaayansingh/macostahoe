@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Reminders
+GenericName=To-Do & Reminders
+Comment=macOS Tahoe Reminders with smart lists, flags, due dates, and desktop widget sync
+Exec=@REMINDERS_BIN@
+Icon=mactahoe-reminders
+Terminal=false
+Categories=Utility;Office;
+Keywords=reminders;tasks;todo;checklist;
+StartupWMClass=mactahoe-reminders
+StartupNotify=false

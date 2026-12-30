@@ -1,0 +1,38 @@
+{
+  "repository": "iamaayansingh/macostahoe",
+  "latest": "0.109.0",
+  "releases": [
+    {
+      "version": "0.109.0",
+      "title": "Reminders, Clock, Calculator, Dock & Settings Refresh",
+      "channel": "recommended",
+      "fixes": [
+        "Added Always-Dark macOS Tahoe Calculator app with grouped History sidebar (right-click Clear Entire History), Basic/Scientific/Programmer/Convert/RPN/Math Notes menu, and official macOS Tahoe Calculator icon",
+        "Expanded Dock Size down to 24 px (24–140 px), Dock Magnification up to 300% (100–300%), smooth overlap-free parabolic wave spread, and user-controllable icon spacing & hover gap",
+        "Added user profile photo, full name & Apple Account header to Settings sidebar alongside redesigned General (About, Storage, Coming Soon), embedded AirDrop in File Sharing, Wi-Fi connect & Bluetooth scan/pair",
+        "Added macOS Tahoe Reminders app (with New List/Templates modal, colors & icons) and interactive desktop Reminders widget (White, Dark & Liquid Glass toggle in Settings)",
+        "Added macOS Tahoe Clock app (World Clock, Alarms modal sheet, Stopwatch, Radial Timers) with notification icons",
+        "Added Control Center live microphone privacy indicator pill and updated Battery widget icons/rings",
+        "Added manifest-only updates via updates.json"
+      ],
+      "apply": [
+        "apps",
+        "plasmoids",
+        "settings"
+      ]
+    },
+    {
+      "version": "0.108.0",
+      "title": "Aayan Custom Edition",
+      "channel": "recommended",
+      "fixes": [
+        "Isolated updates to iamaayansingh/macostahoe and fixed Liquid KDE Settings & lockscreen focus"
+      ],
+      "apply": [
+        "apps",
+        "plasmoids",
+        "settings"
+      ]
+    }
+  ]
+}

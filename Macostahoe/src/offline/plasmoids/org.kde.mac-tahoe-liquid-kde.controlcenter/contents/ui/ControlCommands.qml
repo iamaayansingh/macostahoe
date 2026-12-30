@@ -15,6 +15,7 @@ Support.DataSource {
     property bool vncActive: false
     property bool airdropActive: false
     property string airdropAlias: ""
+    property string activeMicApp: ""
     property int _seq: 0
 
     function _exec(shellCmd, tag) {
@@ -25,6 +26,7 @@ Support.DataSource {
     function refreshStates() {
         _exec('BIN="$HOME/.local/bin/airplay-vnc"; [ -x "$BIN" ] && "$BIN" status 2>/dev/null || true', "ap_status");
         _exec('BIN="$HOME/.local/bin/mactahoe-airdrop"; [ -x "$BIN" ] && "$BIN" status 2>/dev/null || true', "ad_status");
+        _exec('pactl -f json list source-outputs 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); apps=[((o.get(\\"properties\\") or {}).get(\\"application.name\\") or (o.get(\\"properties\\") or {}).get(\\"application.process.binary\\") or \\"\\") for o in data if not o.get(\\"corked\\") and \\"peak\\" not in str((o.get(\\"properties\\") or {}).get(\\"media.name\\",\\"\\")).lower()]; print(json.dumps({\\"mic_app\\": next((a for a in apps if a and \\"pavucontrol\\" not in a.lower()), \\"\\")}))" 2>/dev/null || true', "mic_status");
     }
 
     function run(action) {
@@ -97,6 +99,9 @@ Support.DataSource {
             }
             if (payload && payload.alias !== undefined) {
                 airdropAlias = String(payload.alias || "");
+            }
+            if (payload && payload.mic_app !== undefined) {
+                activeMicApp = String(payload.mic_app || "");
             }
         } catch (e) {}
     }

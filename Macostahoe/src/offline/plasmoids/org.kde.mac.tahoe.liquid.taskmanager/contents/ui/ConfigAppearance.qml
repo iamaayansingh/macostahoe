@@ -176,7 +176,7 @@ KCMUtils.SimpleKCM {
             QQC2.Slider {
                 id: dockSizeSlider
                 Layout.preferredWidth: 160
-                from: 40
+                from: 24
                 to: 140
                 stepSize: 2
                 value: dockSize.value
@@ -184,7 +184,7 @@ KCMUtils.SimpleKCM {
             }
             QQC2.SpinBox {
                 id: dockSize
-                from: 40
+                from: 24
                 to: 140
                 stepSize: 2
                 editable: true
@@ -205,7 +205,7 @@ KCMUtils.SimpleKCM {
                 "plasma_applet_org.kde.mac.tahoe.liquid.taskmanager",
                 "Hover magnification:")
             from: 100
-            to: 250
+            to: 300
             stepSize: 5
             editable: true
 

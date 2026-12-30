@@ -575,18 +575,25 @@ def install_tahoe_helpers(
     bin_dir = base_home / ".local/bin"
     apps_dir = base_data / "applications"
     icons_dir = base_data / "icons/hicolor/scalable/apps"
+    png_icons_dir = base_data / "icons/hicolor/256x256/apps"
     kit_dir = base_data / "mac-tahoe-liquid-kde/apps"
 
     copies: tuple[tuple[str, Path, int], ...] = (
         ("tahoe_ui_kit.py", kit_dir / "tahoe_ui_kit.py", 0o644),
         ("airplay-vnc", bin_dir / "airplay-vnc", 0o755),
         ("mactahoe-airdrop", bin_dir / "mactahoe-airdrop", 0o755),
+        ("mactahoe-reminders", bin_dir / "mactahoe-reminders", 0o755),
+        ("mactahoe-clock", bin_dir / "mactahoe-clock", 0o755),
+        ("mactahoe-calculator", bin_dir / "mactahoe-calculator", 0o755),
         ("ram-cleaner", bin_dir / "ram-cleaner", 0o755),
         ("mac-tahoe-menubar", bin_dir / "mac-tahoe-menubar", 0o755),
         ("mac-tahoe-folder-customize", bin_dir / "mac-tahoe-folder-customize", 0o755),
         ("optimize-boot-root.sh", bin_dir / "optimize-boot-root.sh", 0o755),
         ("airplay-vnc.svg", icons_dir / "airplay-vnc.svg", 0o644),
         ("mactahoe-airdrop.svg", icons_dir / "mactahoe-airdrop.svg", 0o644),
+        ("mactahoe-reminders.png", png_icons_dir / "mactahoe-reminders.png", 0o644),
+        ("mactahoe-clock.png", png_icons_dir / "mactahoe-clock.png", 0o644),
+        ("mactahoe-calculator.png", png_icons_dir / "mactahoe-calculator.png", 0o644),
     )
     installed = 0
     for name, dest, mode in copies:
@@ -602,19 +609,32 @@ def install_tahoe_helpers(
         _install_service_manager_entry(bin_dir, apps_dir)
     _install_quicklook_dbus_service(bin_dir, base_data)
 
-    desktop_src = src / "mactahoe-airdrop.desktop"
-    if desktop_src.is_file():
-        rendered = desktop_src.read_text(encoding="utf-8").replace(
-            "@AIRDROP_BIN@", _desktop_exec_token(bin_dir / "mactahoe-airdrop")
-        )
-        _write_atomic(apps_dir / "mactahoe-airdrop.desktop", rendered.encode("utf-8"), 0o644)
-        installed += 1
+    desktop_entries = (
+        ("mactahoe-airdrop.desktop", "@AIRDROP_BIN@", bin_dir / "mactahoe-airdrop"),
+        ("mactahoe-reminders.desktop", "@REMINDERS_BIN@", bin_dir / "mactahoe-reminders"),
+        ("mactahoe-clock.desktop", "@CLOCK_BIN@", bin_dir / "mactahoe-clock"),
+        ("mactahoe-calculator.desktop", "@CALCULATOR_BIN@", bin_dir / "mactahoe-calculator"),
+    )
+    for fname, token, target_bin in desktop_entries:
+        desktop_src = src / fname
+        if desktop_src.is_file():
+            rendered = desktop_src.read_text(encoding="utf-8").replace(
+                token, _desktop_exec_token(target_bin)
+            )
+            _write_atomic(apps_dir / fname, rendered.encode("utf-8"), 0o644)
+            installed += 1
 
     if have("update-desktop-database"):
         run_user(["update-desktop-database", str(apps_dir)], check=False, capture_output=True)
+    hicolor_index = base_data / "icons/hicolor/index.theme"
+    sys_hicolor = Path("/usr/share/icons/hicolor/index.theme")
+    if not hicolor_index.is_file() and sys_hicolor.is_file():
+        _write_atomic(hicolor_index, sys_hicolor.read_bytes(), 0o644)
     if have("gtk-update-icon-cache"):
         run_user(["gtk-update-icon-cache", "-q", "-t", "-f", str(base_data / "icons/hicolor")],
                  check=False, capture_output=True)
+    if base_home == HOME and have("kbuildsycoca6"):
+        run_user(["kbuildsycoca6"], check=False, capture_output=True)
 
     if base_home == HOME:
         _configure_ufw_for_apps(config_home)
