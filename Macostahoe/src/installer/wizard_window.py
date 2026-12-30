@@ -2310,7 +2310,7 @@ class InstallerWindow(OpaqueSurface):
         self.cleaning_update = False
         self.groups = []
         self.setObjectName("installerWindow")
-        self.setWindowTitle(self.t("Install") + " " + self.edition)
+        self.setWindowTitle(self.t("System Settings") if mode == "settings" else self.t("Install") + " " + self.edition)
         # Honor the desktop text scale while using the installer’s SF family.
         self.settings_font = relative_font(self)
         self.setFont(self.settings_font)
@@ -2713,7 +2713,7 @@ class InstallerWindow(OpaqueSurface):
     def _build_sidebar_profile_card(self):
         from general_settings import read_account_profile, circular_avatar_pixmap
 
-        _, display_name, _ = read_account_profile()
+        _, display_name, _, _ = read_account_profile()
 
         card = QPushButton()
         card.setObjectName("settingsProfileCard")
@@ -2759,7 +2759,7 @@ class InstallerWindow(OpaqueSurface):
     def refresh_sidebar_profile(self):
         from general_settings import read_account_profile, circular_avatar_pixmap
 
-        _, display_name, _ = read_account_profile()
+        _, display_name, _, _ = read_account_profile()
         if hasattr(self, "profile_name_lbl"):
             self.profile_name_lbl.setText(display_name)
         if hasattr(self, "profile_avatar_lbl"):
@@ -2781,12 +2781,12 @@ class InstallerWindow(OpaqueSurface):
             elif page == "updates":
                 terms += ("Also include experimental updates",)
             elif page == "general":
-                terms += ("About", "Apple Account", "Profile Picture", "Software Update", "Storage", "AirDrop & Handoff", "Passwords", "Language & Region",
+                terms += ("About", "Apple Account", "Profile Picture", "Gmail", "Software Update", "Storage", "AirDrop & Handoff", "Language & Region",
                           "Login Items & Extensions", "Sharing", "Open KDE System Settings",
                           "Use themed settings in the Apple menu", "Report a bug", "GitHub",
                           "Chip", "Graphics", "Memory", "Startup disk")
             elif page == "passwords":
-                terms += ("Change password", "Login password", "AutoFill", "Apple Account", "Sign-In")
+                terms += ("Change password", "Login password", "Passwords")
             elif page == "applications":
                 terms += ("System Settings", "KDE", "Service & Startup Manager", "Services", "RAM", "CPU")
             elif page == "theme":
@@ -3024,7 +3024,8 @@ class InstallerWindow(OpaqueSurface):
     def update_settings_review(self):
         reinstall = self.pending_components()
         pending = self.has_pending_settings_save()
-        self.settings_review.setText(self.t("Apply" if reinstall and not pending else "Save"))
+        windows_only = bool(reinstall) and set(reinstall) <= {"window_controls", "button_position", "shadows"}
+        self.settings_review.setText(self.t("Apply Offline" if windows_only and not pending else ("Apply" if reinstall and not pending else "Save")))
         self.settings_review.setVisible(self.settings_mode and not self.inline_review and bool(reinstall or pending))
         self.settings_review.setEnabled(self.appearance_process is None and self.personalization_process is None
                                         and not self.personalization_queue)
@@ -3037,11 +3038,45 @@ class InstallerWindow(OpaqueSurface):
             if pending and set(pending) <= {"desktop_widgets", "desktop_widget_selection"}:
                 self.apply_desktop_widgets_live()
                 return
+            if pending and set(pending) <= {"window_controls", "button_position", "shadows"}:
+                self.apply_windows_live()
+                return
             if pending:
                 self.open_settings_operation("summary")
                 return
         if self.flush_settings_forms():
             self.render()
+
+    def apply_windows_live(self):
+        from personalization_settings import apply_button_position, save_preferences
+        from steps import gtk as gtk_step
+        from steps import window_decorations as win_dec_step
+
+        self.settings_review.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            save_preferences(dict(self.choices))
+            win_dec_step.install()
+            gtk_step.install()
+            if self.choices.get("button_position"):
+                apply_button_position(self.choices)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            if QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
+            self.update_settings_review()
+            QMessageBox.warning(self, self.t("Windows"), str(error))
+            return
+        finally:
+            if QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
+        for key in ("window_controls", "button_position", "shadows"):
+            if key in self.choices:
+                if self.settings_baseline is not None:
+                    self.settings_baseline[key] = self.choices[key]
+                if hasattr(self, "personalization_baseline") and isinstance(self.personalization_baseline, dict):
+                    self.personalization_baseline[key] = self.choices[key]
+        self.update_settings_review()
+        self.render()
 
     def apply_desktop_widgets_live(self):
         from desktop_widget_settings import apply_desktop_widgets_live as apply_widgets
@@ -3778,7 +3813,7 @@ class InstallerWindow(OpaqueSurface):
         muted = "#686868" if light else "#bcbcbc"
         foreground = "#292929" if light else "#eeeeee"
         operation = "Uninstall" if self.page in ("uninstall", "removed") or (self.page in ("progress", "error") and self.action == "uninstall") else "Install"
-        title = self.edition + " " + self.t("Settings") if self.settings_mode else self.t(operation) + " " + self.edition
+        title = self.t("System Settings") if self.settings_mode else self.t(operation) + " " + self.edition
         inline_update = self.inline_review and bool(self.review_version)
         self.setWindowTitle(title if inline_update else title + " · v" + self.bridge.version)
         if self.settings_mode:

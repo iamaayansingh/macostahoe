@@ -72,8 +72,8 @@ def save_local_changes(project):
             or not _canonical_origin(git("remote", "get-url", "origin"), expected_slug)):
         raise ValueError("The update checkout could not be verified.")
     if git("status", "--porcelain", "--untracked-files=all"):
-        git("-c", "user.name=Liquid KDE Settings", "-c", "user.email=settings@localhost",
-            "stash", "push", "--include-untracked", "--message", "Liquid KDE Settings: before update")
+        git("-c", "user.name=System Settings", "-c", "user.email=settings@localhost",
+            "stash", "push", "--include-untracked", "--message", "System Settings: before update")
     if git("status", "--porcelain", "--untracked-files=all"):
         raise ValueError("The update checkout still contains local changes.")
 
@@ -132,7 +132,7 @@ def notify_updates():
     body = tr("Update available:") + " " + status["latest"] + "\n" + tr("Settings") + " → " + tr("General")
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
                     "--object-path", "/org/freedesktop/Notifications",
-                    "--method", "org.freedesktop.Notifications.Notify", "Liquid KDE Settings", "0",
+                    "--method", "org.freedesktop.Notifications.Notify", "System Settings", "0",
                     "preferences-system", edition_name(), body, "[]", "{}", "10000"],
                    check=True, capture_output=True, timeout=10)
     atomic_write(state, key.encode())

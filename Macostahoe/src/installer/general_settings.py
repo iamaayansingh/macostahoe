@@ -290,13 +290,8 @@ def general_page(window, applications_title):
         ),
     ])
 
-    # Group 4: AutoFill & Passwords, Date & Time, Language & Region, Login Items & Extensions, Sharing
+    # Group 4: Date & Time, Language & Region, Login Items & Extensions, Sharing
     _add_grouped_rows(window, column, [
-        settings_link(
-            window, "Passwords", "general-autofill",
-            lambda: window.navigate_settings("passwords"),
-            symbol="lock", symbol_color="#6e6e73",
-        ),
         settings_link(
             window, "Date & Time", "general-datetime",
             lambda: _open_coming_soon(window, "Date & Time"),
@@ -529,20 +524,47 @@ def coming_soon_page(window):
 ACCOUNT_STATE = Path.home() / ".local/state/mac-tahoe-liquid-kde/account.json"
 
 
+def _detect_user_gmail() -> str:
+    import glob
+
+    for pattern in (
+        "~/.config/BraveSoftware/Brave-Browser/*/Preferences",
+        "~/.config/google-chrome/*/Preferences",
+        "~/.config/chromium/*/Preferences",
+    ):
+        for p_str in glob.glob(os.path.expanduser(pattern)):
+            try:
+                data = json.loads(Path(p_str).read_text(encoding="utf-8", errors="ignore"))
+                if not isinstance(data, dict):
+                    continue
+                b_email = ((data.get("brave") or {}).get("account") or {}).get("state") or {}
+                if isinstance(b_email, dict) and "@" in str(b_email.get("email", "")):
+                    return str(b_email["email"]).strip()
+                for entry in data.get("account_info") or []:
+                    if isinstance(entry, dict) and "@" in str(entry.get("email", "")):
+                        return str(entry["email"]).strip()
+            except (OSError, ValueError):
+                continue
+    return ""
+
+
 def read_account_profile():
     import pwd
 
     pw = pwd.getpwuid(os.getuid())
     gecos_name = pw.pw_gecos.split(",")[0].strip() if pw.pw_gecos else ""
     saved_name = ""
+    saved_email = ""
     if ACCOUNT_STATE.is_file():
         try:
             raw = json.loads(ACCOUNT_STATE.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 saved_name = str(raw.get("name", "")).strip()
+                saved_email = str(raw.get("email", "")).strip()
         except (OSError, ValueError):
             pass
     display_name = saved_name or gecos_name or pw.pw_name.capitalize()
+    email = saved_email or _detect_user_gmail()
     avatar_path = None
     for candidate in (
         Path.home() / ".face",
@@ -552,7 +574,7 @@ def read_account_profile():
         if candidate.is_file():
             avatar_path = candidate
             break
-    return pw.pw_name, display_name, avatar_path
+    return pw.pw_name, display_name, email, avatar_path
 
 
 def circular_avatar_pixmap(window, size: int):
@@ -560,7 +582,7 @@ def circular_avatar_pixmap(window, size: int):
     from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPixmap
     from wizard_window import relative_font
 
-    _, display_name, avatar_path = read_account_profile()
+    _, display_name, _, avatar_path = read_account_profile()
     dpr = max(1.0, float(window.devicePixelRatioF()))
     px = int(round(size * dpr))
     canvas = QPixmap(px, px)
@@ -592,14 +614,15 @@ def circular_avatar_pixmap(window, size: int):
     return canvas
 
 
-def _save_account_name(new_name: str) -> tuple[bool, str]:
+def _save_account_profile(new_name: str, new_email: str) -> tuple[bool, str]:
     import pwd, subprocess
 
     cleaned = new_name.strip().replace(":", "").replace("\n", "")
+    cleaned_email = new_email.strip().replace("\n", "")
     if not cleaned:
         return False, "Name cannot be empty."
     ACCOUNT_STATE.parent.mkdir(parents=True, exist_ok=True)
-    ACCOUNT_STATE.write_text(json.dumps({"name": cleaned}, indent=2), encoding="utf-8")
+    ACCOUNT_STATE.write_text(json.dumps({"name": cleaned, "email": cleaned_email}, indent=2), encoding="utf-8")
 
     pw = pwd.getpwuid(os.getuid())
     gecos_name = pw.pw_gecos.split(",")[0].strip() if pw.pw_gecos else ""
@@ -607,7 +630,7 @@ def _save_account_name(new_name: str) -> tuple[bool, str]:
         res = subprocess.run(["chfn", "-f", cleaned, pw.pw_name], capture_output=True, text=True)
         if res.returncode != 0 and shutil.which("pkexec"):
             subprocess.run(["pkexec", "chfn", "-f", cleaned, pw.pw_name], capture_output=True, text=True)
-    return True, "Saved profile name."
+    return True, "Saved profile details."
 
 
 def _save_account_photo(src_file: Path) -> tuple[bool, str]:
@@ -635,7 +658,7 @@ def apple_account_page(window):
     from PyQt6.QtWidgets import QFileDialog, QLineEdit
     from wizard_window import GlassButton, GlassLineEdit, SETTINGS_ROW_INSET, relative_font
 
-    username, display_name, _ = read_account_profile()
+    username, display_name, user_email, _ = read_account_profile()
 
     panel = QWidget()
     panel.setMaximumWidth(520)
@@ -648,7 +671,7 @@ def apple_account_page(window):
     column.setContentsMargins(0, 6, 0, 0)
     column.setSpacing(14)
 
-    # Top avatar + name header card
+    # Top avatar + name + Gmail header card
     hero = window.option_card()
     hl = QVBoxLayout(hero)
     hl.setContentsMargins(SETTINGS_ROW_INSET, 20, SETTINGS_ROW_INSET, 18)
@@ -664,9 +687,10 @@ def apple_account_page(window):
     hero_name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     hl.addWidget(hero_name)
 
-    hero_sub = window.label(f"Apple Account  ·  @{username}")
+    hero_sub = window.label(user_email or f"Apple Account  ·  @{username}")
+    hero_sub.setObjectName("accountHeroEmail")
     hero_sub.setProperty("mutedText", True)
-    hero_sub.setFont(relative_font(window, .78))
+    hero_sub.setFont(relative_font(window, .82))
     hero_sub.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     hl.addWidget(hero_sub)
 
@@ -715,7 +739,7 @@ def apple_account_page(window):
     remove_btn.clicked.connect(_on_remove_photo)
     column.addWidget(hero)
 
-    # Personal Info / Name Editor Card
+    # Personal Info / Name & Gmail Editor Card
     info_card = window.option_card()
     il = QVBoxLayout(info_card)
     il.setContentsMargins(SETTINGS_ROW_INSET, 12, SETTINGS_ROW_INSET, 12)
@@ -724,30 +748,34 @@ def apple_account_page(window):
     name_row = QHBoxLayout()
     name_row.setSpacing(10)
     name_lbl = window.label("Name")
+    name_lbl.setFixedWidth(84)
     name_lbl.setFont(relative_font(window, .80, QFont.Weight.Medium))
     name_edit = GlassLineEdit()
     name_edit.setObjectName("accountNameInput")
     name_edit.setText(display_name)
     name_edit.setMinimumHeight(30)
-    save_name_btn = GlassButton(window.t("Save"))
-    save_name_btn.setObjectName("accountSaveNameBtn")
-    save_name_btn.accented = True
-
-    def _on_save_name():
-        ok, msg = _save_account_name(name_edit.text())
-        status_lbl.setText(window.t(msg))
-        if ok:
-            _, latest_name, _ = read_account_profile()
-            hero_name.setText(latest_name)
-            if hasattr(window, "refresh_sidebar_profile"):
-                window.refresh_sidebar_profile()
-
-    save_name_btn.clicked.connect(_on_save_name)
-    name_edit.returnPressed.connect(_on_save_name)
     name_row.addWidget(name_lbl)
     name_row.addWidget(name_edit, 1)
-    name_row.addWidget(save_name_btn)
     il.addLayout(name_row)
+
+    div0 = QFrame()
+    div0.setFixedHeight(1)
+    div0.setStyleSheet(f"background: {window.line};")
+    il.addWidget(div0)
+
+    email_row = QHBoxLayout()
+    email_row.setSpacing(10)
+    email_lbl = window.label("Gmail")
+    email_lbl.setFixedWidth(84)
+    email_lbl.setFont(relative_font(window, .80, QFont.Weight.Medium))
+    email_edit = GlassLineEdit()
+    email_edit.setObjectName("accountEmailInput")
+    email_edit.setText(user_email)
+    email_edit.setPlaceholderText("yourname@gmail.com")
+    email_edit.setMinimumHeight(30)
+    email_row.addWidget(email_lbl)
+    email_row.addWidget(email_edit, 1)
+    il.addLayout(email_row)
 
     div = QFrame()
     div.setFixedHeight(1)
@@ -759,19 +787,28 @@ def apple_account_page(window):
     user_lbl.setFont(relative_font(window, .80, QFont.Weight.Medium))
     user_val = window.label(username)
     user_val.setProperty("mutedText", True)
-    user_row.addWidget(user_lbl, 1)
-    user_row.addWidget(user_val)
+    save_btn = GlassButton(window.t("Save"))
+    save_btn.setObjectName("accountSaveNameBtn")
+    save_btn.accented = True
+
+    def _on_save_profile():
+        ok, msg = _save_account_profile(name_edit.text(), email_edit.text())
+        status_lbl.setText(window.t(msg))
+        if ok:
+            uname, latest_name, latest_email, _ = read_account_profile()
+            hero_name.setText(latest_name)
+            hero_sub.setText(latest_email or f"Apple Account  ·  @{uname}")
+            if hasattr(window, "refresh_sidebar_profile"):
+                window.refresh_sidebar_profile()
+
+    save_btn.clicked.connect(_on_save_profile)
+    name_edit.returnPressed.connect(_on_save_profile)
+    email_edit.returnPressed.connect(_on_save_profile)
+    user_row.addWidget(user_lbl)
+    user_row.addWidget(user_val, 1)
+    user_row.addWidget(save_btn)
     il.addLayout(user_row)
     column.addWidget(info_card)
-
-    # Link directly to Passwords
-    _add_grouped_rows(window, column, [
-        settings_link(
-            window, "Sign-In & Password", "account-passwords",
-            lambda: window.navigate_settings("passwords"),
-            symbol="lock", symbol_color="#0a84ff",
-        ),
-    ])
 
 
 def _change_linux_password(current_pw: str, new_pw: str) -> tuple[bool, str]:
@@ -845,7 +882,7 @@ def passwords_page(window):
     from PyQt6.QtWidgets import QLineEdit
     from wizard_window import GlassButton, GlassLineEdit, SettingsSwitch, SETTINGS_ROW_INSET, relative_font
 
-    username, display_name, _ = read_account_profile()
+    username, display_name, _, _ = read_account_profile()
 
     panel = QWidget()
     panel.setMaximumWidth(520)
