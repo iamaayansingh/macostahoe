@@ -216,9 +216,7 @@ def main() -> int:
                 self.setWindowIcon(QtGui.QIcon(str(icon_path)))
 
             self._drag_pos: QtCore.QPoint | None = None
-            self._light = kit.is_light_mode()
-            self._theme_watcher = kit.ThemeWatcher(self)
-            self._theme_watcher.themeChanged.connect(self._apply_theme)
+            self._light = False
             self._state = _load_state()
             self._last_alarm_minute = ""
             self._editing_alarm_id: str | None = None
@@ -871,15 +869,16 @@ def main() -> int:
                     if int(alarm.get("hour", -1)) == now.hour and int(alarm.get("minute", -1)) == now.minute:
                         _alert_user("Alarm", str(alarm.get("label") or "Alarm"))
 
-        def _apply_theme(self, light: bool) -> None:
-            self._light = light
-            self.radial_timer.light_mode = light
+        def _apply_theme(self, _light: bool = False) -> None:
+            light = False
+            self._light = False
+            self.radial_timer.light_mode = False
             self.radial_timer.update()
-            t = kit.tahoe_tokens(light)
-            surface_bg = "rgba(244, 244, 248, 242)" if light else "rgba(30, 30, 34, 242)"
-            card_bg = "rgba(255, 255, 255, 210)" if light else "rgba(44, 44, 48, 215)"
-            pill_bg = "rgba(0, 0, 0, 14)" if light else "rgba(255, 255, 255, 22)"
-            tab_checked = "rgba(255, 255, 255, 240)" if light else "rgba(255, 255, 255, 42)"
+            t = kit.tahoe_tokens(False)
+            surface_bg = "rgba(30, 30, 34, 242)"
+            card_bg = "rgba(44, 44, 48, 215)"
+            pill_bg = "rgba(255, 255, 255, 22)"
+            tab_checked = "rgba(255, 255, 255, 42)"
             self.setStyleSheet(f"""
                 QWidget {{ color: {t['text']}; font-family: "SF Pro Text", sans-serif; font-size: 13px; }}
                 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
@@ -949,8 +948,11 @@ def main() -> int:
                     background: #ff9500; color: #ffffff; border: none;
                 }}
                 QComboBox#radialSelect, QComboBox, QLineEdit, QSpinBox {{
-                    background: {pill_bg}; border: 1px solid {t['card_border']};
+                    background: {pill_bg}; color: #ffffff; border: 1px solid {t['card_border']};
                     border-radius: 9px; padding: 5px 10px;
+                }}
+                QComboBox QAbstractItemView {{
+                    background: #242629; color: #ffffff; selection-background-color: #ff9500;
                 }}
                 QListWidget#lapsList {{
                     background: {card_bg}; border: 1px solid {t['card_border']}; border-radius: 12px; padding: 6px;
