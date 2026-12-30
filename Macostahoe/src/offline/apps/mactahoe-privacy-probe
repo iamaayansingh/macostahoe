@@ -120,17 +120,27 @@ def _probe_mic_apps() -> list[str]:
         return []
     apps: list[str] = []
     try:
+        monitor_indices: set[int] = set()
+        src_raw = subprocess.check_output(["pactl", "-f", "json", "list", "sources"], text=True, stderr=subprocess.DEVNULL, timeout=1.5)
+        for src in json.loads(src_raw):
+            name = str(src.get("name") or "")
+            if ".monitor" in name or src.get("monitor_source") not in (None, "", "n/a"):
+                if src.get("index") is not None:
+                    monitor_indices.add(int(src["index"]))
+
         raw = subprocess.check_output(["pactl", "-f", "json", "list", "source-outputs"], text=True, stderr=subprocess.DEVNULL, timeout=1.5)
         items = json.loads(raw)
         for obj in items:
             if obj.get("corked"):
+                continue
+            if obj.get("source") is not None and int(obj["source"]) in monitor_indices:
                 continue
             props = obj.get("properties") or {}
             mname = str(props.get("media.name") or "").lower()
             if "peak" in mname or "level" in mname:
                 continue
             app = _clean_name(props.get("application.name") or props.get("application.process.binary") or "")
-            if app and app.lower() not in IGNORE_SYSTEM_PROCS and app not in apps:
+            if app and app.lower() not in IGNORE_SYSTEM_PROCS and not app.lower().startswith("lavf") and app not in apps:
                 apps.append(app)
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
@@ -156,10 +166,11 @@ def _scan_proc_sensors(extra_rec: list[str]) -> tuple[list[str], list[str], list
                 if friendly not in rec_apps:
                     rec_apps.append(friendly)
             elif comm == "spectacle":
-                cmdline = (pid_dir / "cmdline").read_bytes().decode("utf-8", "ignore").replace("\0", " ")
-                if " -R " in cmdline or " --record" in cmdline:
-                    if "Spectacle" not in rec_apps:
-                        rec_apps.append("Spectacle")
+                if "Screen Recorder" not in rec_apps:
+                    cmdline = (pid_dir / "cmdline").read_bytes().decode("utf-8", "ignore").replace("\0", " ")
+                    if " -R " in cmdline or " --record" in cmdline:
+                        if "Spectacle" not in rec_apps:
+                            rec_apps.append("Spectacle")
 
             # Check open camera (/dev/video*) or GeoClue / active video recording fd
             if video_devs:
