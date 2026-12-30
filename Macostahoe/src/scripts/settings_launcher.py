@@ -78,16 +78,52 @@ def install(source):
         if not _is_managed_autostart(autostart_text):
             raise ValueError(f"Refusing to replace an unmanaged Settings launcher: {autostart}")
     autostart_hidden = _has_hidden_flag(autostart_text)
-    command = shlex.join((sys.executable, str(launcher), "--mode=settings"))
-    notifier = shlex.join((sys.executable, str(source / "src/scripts/release_updates.py")))
-    personalization = shlex.join((sys.executable, str(source / "src/scripts/personalization_settings.py")))
-    widgets_cli = shlex.join((sys.executable, str(source / "src/scripts/desktop_widget_settings.py")))
-    script = (f"#!/bin/sh\n{BINARY_MARKER}\n"
-              + "if [ \"$1\" = --available ]; then exec test -r " + shlex.quote(str(launcher)) + "; fi\n"
-              + 'case "$1" in --watch-updates) exec ' + notifier + ' --watch;; --notify-updates) exec ' + notifier + ' --notify;; esac\n'
-              + 'case "$1" in --view-state|--view-material|--view-opacity|--reduce-transparency) exec ' + personalization + ' "$@";; esac\n'
-              + 'case "$1" in --place-widget) exec ' + widgets_cli + ' "$@";; esac\n'
-              + "exec " + command + ' "$@"\n')
+    source_q = shlex.quote(str(source))
+    py_q = shlex.quote(sys.executable)
+    script = f"""#!/bin/sh
+{BINARY_MARKER}
+_find_source() {{
+  _state="${{XDG_STATE_HOME:-$HOME/.local/state}}/mac-tahoe-liquid-kde/settings-source"
+  if [ -r "$_state" ]; then
+    IFS= read -r _s < "$_state"
+    if [ -n "$_s" ] && [ -r "$_s/installer" ] && [ -r "$_s/src/installer/wizard_window.py" ]; then
+      printf '%s\\n' "$_s"
+      return 0
+    fi
+  fi
+  if [ -r {source_q}/installer ] && [ -r {source_q}/src/installer/wizard_window.py ]; then
+    mkdir -p "$(dirname "$_state")"
+    printf '%s\\n' {source_q} > "$_state"
+    printf '%s\\n' {source_q}
+    return 0
+  fi
+  for _root in "$HOME/Desktop" "$HOME/Downloads" "$HOME/Documents" "$HOME" /opt /usr/local/share; do
+    [ -d "$_root" ] || continue
+    _hit=$(find "$_root" -maxdepth 5 -path '*/src/installer/wizard_window.py' 2>/dev/null | head -n 1)
+    if [ -n "$_hit" ]; then
+      _cand=$(dirname "$(dirname "$(dirname "$_hit")")")
+      if [ -r "$_cand/installer" ]; then
+        mkdir -p "$(dirname "$_state")"
+        printf '%s\\n' "$_cand" > "$_state"
+        printf '%s\\n' "$_cand"
+        return 0
+      fi
+    fi
+  done
+  return 1
+}}
+SRC=$(_find_source) || exit 1
+if [ "$1" = --available ]; then
+  exec test -r "$SRC/installer"
+fi
+case "$1" in
+  --watch-updates) exec {py_q} "$SRC/src/scripts/release_updates.py" --watch;;
+  --notify-updates) exec {py_q} "$SRC/src/scripts/release_updates.py" --notify;;
+  --view-state|--view-material|--view-opacity|--reduce-transparency) exec {py_q} "$SRC/src/scripts/personalization_settings.py" "$@";;
+  --place-widget) exec {py_q} "$SRC/src/scripts/desktop_widget_settings.py" "$@";;
+esac
+exec {py_q} "$SRC/installer" --mode=settings "$@"
+"""
     atomic_write(binary, script.encode())
     binary.chmod(0o755)
     # Desktop entry double quotes and field-code expansion have different

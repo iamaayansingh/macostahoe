@@ -440,9 +440,25 @@ def _install_service_manager_entry(bin_dir: Path, apps_dir: Path) -> None:
     svc_script = Path(__file__).resolve().parents[1] / "service_manager.py"
     if svc_script.is_file():
         sm_bin = bin_dir / "liquid-service-manager"
+        py_q = shlex.quote(sys.executable)
+        fallback_q = shlex.quote(str(svc_script))
         wrapper = (
             "#!/bin/sh\n# Installed by MacTahoe Liquid KDE\n"
-            f"exec {shlex.quote(sys.executable)} {shlex.quote(str(svc_script))} \"$@\"\n"
+            "_state=\"${XDG_STATE_HOME:-$HOME/.local/state}/mac-tahoe-liquid-kde/settings-source\"\n"
+            "if [ -r \"$_state\" ]; then\n"
+            "  IFS= read -r _s < \"$_state\"\n"
+            "  if [ -r \"$_s/src/scripts/service_manager.py\" ]; then\n"
+            f"    exec {py_q} \"$_s/src/scripts/service_manager.py\" \"$@\"\n"
+            "  fi\n"
+            "fi\n"
+            "if command -v mac-tahoe-settings >/dev/null 2>&1; then mac-tahoe-settings --available >/dev/null 2>&1 || true; fi\n"
+            "if [ -r \"$_state\" ]; then\n"
+            "  IFS= read -r _s < \"$_state\"\n"
+            "  if [ -r \"$_s/src/scripts/service_manager.py\" ]; then\n"
+            f"    exec {py_q} \"$_s/src/scripts/service_manager.py\" \"$@\"\n"
+            "  fi\n"
+            "fi\n"
+            f"exec {py_q} {fallback_q} \"$@\"\n"
         )
         _write_atomic(sm_bin, wrapper.encode("utf-8"), 0o755)
         desktop_body = (
