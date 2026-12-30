@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=iPhone Mirroring
+GenericName=iPhone Mirroring
+Comment=Mirror your iPhone or iPad screen via AirPlay
+Exec=@AIRPLAY_BIN@ --tab airplay
+Icon=iphone-mirroring
+Terminal=false
+Categories=AudioVideo;Utility;Network;
+Keywords=iphone;mirroring;airplay;uxplay;screen;
+StartupWMClass=uxplay
+StartupNotify=false

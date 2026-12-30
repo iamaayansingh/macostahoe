@@ -370,7 +370,7 @@ PlasmoidItem {
 
     Timer {
         id: bgAppsTimer
-        interval: 2500
+        interval: 10000
         repeat: true
         running: tasks.iconsOnly
         triggeredOnStart: true

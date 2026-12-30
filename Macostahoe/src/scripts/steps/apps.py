@@ -436,6 +436,31 @@ def _install_quicklook_dbus_service(bin_dir: Path, data_home: Path) -> None:
     )
 
 
+def _install_pw_grab_binary(src: Path, bin_dir: Path) -> bool:
+    """Compile the lightweight PipeWire frame grabber for 4K GPU screen recording."""
+    cpp = src / "screenrecord/pw_grab.cpp"
+    target = bin_dir / "mactahoe-pw-grab"
+    if not cpp.is_file():
+        return target.is_file()
+    if target.is_file() and target.stat().st_mtime >= cpp.stat().st_mtime:
+        return True
+    if not (have("g++") and have("pkg-config")):
+        return target.is_file()
+    cflags = run_user(["pkg-config", "--cflags", "--libs", "libpipewire-0.3"], check=False, capture_output=True)
+    if cflags.returncode != 0:
+        return target.is_file()
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    res = run_user(
+        ["g++", "-O2", "-std=c++17", str(cpp), "-o", str(target), *cflags.stdout.strip().split()],
+        check=False,
+        capture_output=True,
+    )
+    if res.returncode == 0 and target.is_file():
+        target.chmod(0o755)
+        return True
+    return target.is_file()
+
+
 def _install_service_manager_entry(bin_dir: Path, apps_dir: Path) -> None:
     svc_script = Path(__file__).resolve().parents[1] / "service_manager.py"
     if svc_script.is_file():
@@ -501,14 +526,14 @@ def _configure_low_ram_defaults(base_home: Path, config_home: Path) -> None:
         "Description=MacTahoe quiet RAM maintenance (no app closing)\n\n"
         "[Service]\n"
         "Type=oneshot\n"
-        f"ExecStart={ram_bin} --quiet-maintenance --target 1.8\n"
+        f"ExecStart={ram_bin} --quiet-maintenance --target 1.65\n"
     )
     timer_text = (
         "[Unit]\n"
         "Description=Periodic MacTahoe quiet RAM maintenance\n\n"
         "[Timer]\n"
-        "OnBootSec=2min\n"
-        "OnUnitActiveSec=15min\n"
+        "OnBootSec=90s\n"
+        "OnUnitActiveSec=5min\n"
         "Persistent=false\n\n"
         "[Install]\n"
         "WantedBy=timers.target\n"
@@ -601,6 +626,8 @@ def install_tahoe_helpers(
         ("mactahoe-reminders", bin_dir / "mactahoe-reminders", 0o755),
         ("mactahoe-clock", bin_dir / "mactahoe-clock", 0o755),
         ("mactahoe-calculator", bin_dir / "mactahoe-calculator", 0o755),
+        ("mactahoe-screenrecord", bin_dir / "mactahoe-screenrecord", 0o755),
+        ("mactahoe-privacy-probe", bin_dir / "mactahoe-privacy-probe", 0o755),
         ("ram-cleaner", bin_dir / "ram-cleaner", 0o755),
         ("mac-tahoe-menubar", bin_dir / "mac-tahoe-menubar", 0o755),
         ("mac-tahoe-folder-customize", bin_dir / "mac-tahoe-folder-customize", 0o755),
@@ -610,6 +637,7 @@ def install_tahoe_helpers(
         ("mactahoe-reminders.png", png_icons_dir / "mactahoe-reminders.png", 0o644),
         ("mactahoe-clock.png", png_icons_dir / "mactahoe-clock.png", 0o644),
         ("mactahoe-calculator.png", png_icons_dir / "mactahoe-calculator.png", 0o644),
+        ("iphone-mirroring.png", png_icons_dir / "iphone-mirroring.png", 0o644),
     )
     installed = 0
     for name, dest, mode in copies:
@@ -622,6 +650,8 @@ def install_tahoe_helpers(
         _ensure_app_dependencies()
         if _install_quicklook_binary(src, bin_dir, kit_dir):
             installed += 1
+        if _install_pw_grab_binary(src, bin_dir):
+            installed += 1
         _install_service_manager_entry(bin_dir, apps_dir)
     _install_quicklook_dbus_service(bin_dir, base_data)
 
@@ -630,6 +660,7 @@ def install_tahoe_helpers(
         ("mactahoe-reminders.desktop", "@REMINDERS_BIN@", bin_dir / "mactahoe-reminders"),
         ("mactahoe-clock.desktop", "@CLOCK_BIN@", bin_dir / "mactahoe-clock"),
         ("mactahoe-calculator.desktop", "@CALCULATOR_BIN@", bin_dir / "mactahoe-calculator"),
+        ("uxplay.desktop", "@AIRPLAY_BIN@", bin_dir / "airplay-vnc"),
     )
     for fname, token, target_bin in desktop_entries:
         desktop_src = src / fname
@@ -691,6 +722,12 @@ def uninstall_tahoe_helpers(
     for name in (
         "airplay-vnc",
         "mactahoe-airdrop",
+        "mactahoe-reminders",
+        "mactahoe-clock",
+        "mactahoe-calculator",
+        "mactahoe-screenrecord",
+        "mactahoe-pw-grab",
+        "mactahoe-privacy-probe",
         "ram-cleaner",
         "mac-tahoe-menubar",
         "mac-tahoe-folder-customize",
@@ -702,12 +739,18 @@ def uninstall_tahoe_helpers(
 
     for entry in (
         apps_dir / "mactahoe-airdrop.desktop",
+        apps_dir / "mactahoe-reminders.desktop",
+        apps_dir / "mactahoe-clock.desktop",
+        apps_dir / "mactahoe-calculator.desktop",
+        apps_dir / "uxplay.desktop",
         apps_dir / "org.kde.mac-tahoe-liquid-kde.services.desktop",
     ):
         entry.unlink(missing_ok=True)
 
     for icon in ("airplay-vnc.svg", "mactahoe-airdrop.svg"):
         (icons_dir / icon).unlink(missing_ok=True)
+    for icon in ("mactahoe-reminders.png", "mactahoe-clock.png", "mactahoe-calculator.png", "iphone-mirroring.png"):
+        (base_data / "icons/hicolor/256x256/apps" / icon).unlink(missing_ok=True)
 
     ql_service = base_data / "dbus-1/services/org.gnome.NautilusPreviewer.service"
     try:

@@ -54,7 +54,7 @@ Item {
     readonly property var placedIds: layoutItems.map(it => it.id)
     readonly property int boardRows: view.editing ? LayoutData.ROWS : (isCustom && layoutItems.length === 0 ? 1 : LayoutData.occupiedRows(layoutItems))
     readonly property int boardHeight: boardRows * LayoutData.CELL + (boardRows - 1) * LayoutData.GAP
-    readonly property bool showMicPill: !view.isCustom && !view.editing && view.section === "" && commands.activeMicApp.length > 0
+    readonly property bool showMicPill: !view.isCustom && !view.editing && view.section === "" && commands.privacySummary.length > 0
     readonly property int iconBarOffset: ((view.isCustom && view.editing) ? 48 : 0) + (showMicPill ? 38 : 0)
 
     // Active drag state (from Gallery external drop OR internal live-reflow drag-to-move).
@@ -385,7 +385,7 @@ Item {
         }
     }
     Timer {
-        interval: 2500
+        interval: 4000
         repeat: true
         running: !!(view.Window.window && view.Window.window.visible)
         onTriggered: commands.refreshStates()
@@ -536,32 +536,41 @@ Item {
         contentItem: RowLayout {
             id: micPillRow
             anchors.centerIn: parent
-            spacing: 7
+            spacing: 6
 
-            Rectangle {
-                Layout.preferredWidth: 20
-                Layout.preferredHeight: 20
-                radius: 10
-                color: "#ff9500"
+            Repeater {
+                model: commands.privacyBadges
+                delegate: Rectangle {
+                    required property string modelData
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
+                    radius: 10
+                    color: modelData === "rec" ? "#7d5cf6"
+                         : modelData === "loc" ? "#0a84ff"
+                         : "#30d158"
 
-                Kirigami.Icon {
-                    anchors.centerIn: parent
-                    width: 13
-                    height: 13
-                    roundToIconSize: false
-                    source: "audio-input-microphone-symbolic"
-                    isMask: true
-                    color: "#ffffff"
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        roundToIconSize: false
+                        source: modelData === "rec" ? Style.symbol("mac-screenrecord")
+                              : modelData === "loc" ? "mark-location-symbolic"
+                              : modelData === "cam" ? "camera-web-symbolic"
+                              : "audio-input-microphone-symbolic"
+                        isMask: true
+                        color: "#ffffff"
+                    }
                 }
             }
 
             ControlLabel {
-                text: commands.activeMicApp
+                text: commands.privacySummary
                 font.family: Style.family
-                font.pixelSize: 13
+                font.pixelSize: 12
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
-                Layout.maximumWidth: grid.width - 52
+                Layout.maximumWidth: Math.max(80, grid.width - 28 - commands.privacyBadges.length * 26)
             }
         }
     }
@@ -838,6 +847,7 @@ Item {
                             case "mirroring":     return mirroringComp;
                             case "darkMode":      return darkModeComp;
                             case "screenshot":    return screenshotComp;
+                            case "screenRecord":  return screenRecordComp;
                             case "focus":         return focusComp;
                             case "battery":       return batteryComp;
                             case "lowPower":      return lowPowerComp;
@@ -1116,7 +1126,7 @@ Item {
                 Component {
                     id: mirroringComp
                     ControlAction {
-                        text: i18n("Screen Mirroring")
+                        text: i18n("iPhone Mirroring")
                         symbol: "mac-mirroring"
                         compact: true
                         symbolSize: 28
@@ -1151,6 +1161,25 @@ Item {
                     ControlAction {
                         text: i18n("Screenshot"); symbol: "mac-screenshot"; compact: true; symbolSize: 22
                         onClicked: { if (!view.editing) { view.closeRequested(); commands.run("screenshot"); } }
+                    }
+                }
+                Component {
+                    id: screenRecordComp
+                    ControlAction {
+                        compact: tileSlot.tileSize === "small"
+                        large: tileSlot.tileSize === "large"
+                        text: commands.recActive ? i18n("Recording") : i18n("Screen Record")
+                        subtitle: commands.recActive ? i18n("On · 4K GPU") : i18n("4K GPU")
+                        symbol: "mac-screenrecord"
+                        iconDisc: !commands.recActive
+                        active: commands.recActive
+                        activeSymbolColor: "#7d5cf6"
+                        onClicked: {
+                            if (view.editing) return;
+                            commands.run("toggleScreenRecord");
+                            view.closeRequested();
+                        }
+                        onRightClicked: view.openSizeMenu(tileSlot.uid, tileCard)
                     }
                 }
                 Component {
@@ -1579,7 +1608,7 @@ Item {
         actions: [airplayAction, mirrorMacAction, mirrorDivider, airplaySettingsAction]
 
         property QtObject airplayAction: PlasmaExtras.MenuItem {
-            text: commands.airplayActive ? i18n("Stop AirPlay") : i18n("Start AirPlay")
+            text: commands.airplayActive ? i18n("Stop iPhone Mirroring") : i18n("Start iPhone Mirroring")
             checkable: true
             checked: commands.airplayActive
             onClicked: commands.run("toggleAirplay")
@@ -1594,7 +1623,7 @@ Item {
             separator: true
         }
         property QtObject airplaySettingsAction: PlasmaExtras.MenuItem {
-            text: i18n("AirPlay Settings…")
+            text: i18n("iPhone Mirroring Settings…")
             onClicked: {
                 view.closeRequested();
                 commands.run("airplaySettings");

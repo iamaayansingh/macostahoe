@@ -1,7 +1,23 @@
 {
   "repository": "iamaayansingh/macostahoe",
-  "latest": "0.109.0",
+  "latest": "0.110.0",
   "releases": [
+    {
+      "version": "0.110.0",
+      "title": "Privacy Dots, 4K GPU Screen Record, iPhone Mirroring & Smooth Performance",
+      "channel": "recommended",
+      "fixes": [
+        "Added macOS-style menu bar privacy dot indicators (green mic/cam, blue location, purple screen recording, orange when all active) + top-bar purple recording pill + per-app sensor pill in Control Center",
+        "Added 4K GPU Screen Record widget in Control Center using PipeWire + NVIDIA NVENC / Intel VAAPI hardware encoding",
+        "Renamed UxPlay AirPlay mirroring to iPhone Mirroring with official macOS Tahoe iPhone Mirroring icon",
+        "Fixed MacOptionsMenu QML null TypeErrors, throttled Dock polling, tuned Brave Wayland GPU flags, downscaled oversized 1024px icons, and reduced idle RAM & plasmashell CPU usage"
+      ],
+      "apply": [
+        "apps",
+        "plasmoids",
+        "settings"
+      ]
+    },
     {
       "version": "0.109.0",
       "title": "Reminders, Clock, Calculator, Dock & Settings Refresh",

@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Unified lightweight status probe for Control Center & Menu Bar privacy indicators."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+RUNTIME_ROOT = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+
+APP_FRIENDLY_NAMES = {
+    "firefox-esr": "Firefox",
+    "firefox": "Firefox",
+    "brave": "Brave",
+    "brave-browser": "Brave",
+    "chrome": "Chrome",
+    "chromium": "Chromium",
+    "obs": "OBS Studio",
+    "cheese": "Camera",
+    "kamoso": "Camera",
+    "vlc": "VLC",
+    "telegram-deskto": "Telegram",
+    "Telegram": "Telegram",
+    "discord": "Discord",
+    "zoom": "Zoom",
+    "uxplay": "iPhone Mirroring",
+    "mactahoe-screen": "Screen Recorder",
+    "spectacle": "Spectacle",
+    "wf-recorder": "Screen Recorder",
+    "kooha": "Kooha",
+    "simplescreenrec": "Screen Recorder",
+}
+
+IGNORE_SYSTEM_PROCS = {
+    "pipewire", "wireplumber", "pipewire-pulse", "kwin_wayland", "plasmashell",
+    "systemd", "dbus-daemon", "dbus-broker", "xdg-desktop-por", "pavucontrol",
+    "pactl", "python3", "mactahoe-privac",
+}
+
+
+def _clean_name(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if not txt:
+        return ""
+    low = txt.lower()
+    for k, v in APP_FRIENDLY_NAMES.items():
+        if k.lower() == low or k.lower() in low:
+            return v
+    return txt[:1].upper() + txt[1:]
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _probe_airplay_and_vnc() -> tuple[bool, bool]:
+    ap = False
+    ap_pid_file = RUNTIME_ROOT / "airplay-vnc/uxplay.pid"
+    if ap_pid_file.is_file():
+        try:
+            ap = _pid_alive(int(ap_pid_file.read_text().strip()))
+        except ValueError:
+            pass
+    vnc = False
+    for name in ("krfb.pid", "krfb-virtualmonitor.pid"):
+        pf = RUNTIME_ROOT / "airplay-vnc" / name
+        if pf.is_file():
+            try:
+                if _pid_alive(int(pf.read_text().strip())):
+                    vnc = True
+            except ValueError:
+                pass
+    return ap, vnc
+
+
+def _probe_airdrop() -> tuple[bool, str]:
+    state_file = Path.home() / ".local/state/mac-tahoe-liquid-kde/airdrop.json"
+    alias = ""
+    if state_file.is_file():
+        try:
+            cfg = json.loads(state_file.read_text(encoding="utf-8"))
+            if isinstance(cfg, dict):
+                alias = str(cfg.get("alias") or "")
+        except (OSError, ValueError):
+            pass
+    pid_file = RUNTIME_ROOT / "mactahoe-airdrop/receiver.pid"
+    receiving = False
+    if pid_file.is_file():
+        try:
+            receiving = _pid_alive(int(pid_file.read_text().strip()))
+        except ValueError:
+            pass
+    return receiving, alias
+
+
+def _probe_screen_record() -> tuple[bool, list[str]]:
+    rec_apps: list[str] = []
+    rec_json = RUNTIME_ROOT / "mac-tahoe-screenrecord.json"
+    if rec_json.is_file():
+        try:
+            data = json.loads(rec_json.read_text(encoding="utf-8"))
+            if _pid_alive(int(data.get("pid") or 0)):
+                rec_apps.append("Screen Recorder")
+        except (OSError, ValueError):
+            pass
+    return bool(rec_apps), rec_apps
+
+
+def _probe_mic_apps() -> list[str]:
+    if not shutil.which("pactl"):
+        return []
+    apps: list[str] = []
+    try:
+        raw = subprocess.check_output(["pactl", "-f", "json", "list", "source-outputs"], text=True, stderr=subprocess.DEVNULL, timeout=1.5)
+        items = json.loads(raw)
+        for obj in items:
+            if obj.get("corked"):
+                continue
+            props = obj.get("properties") or {}
+            mname = str(props.get("media.name") or "").lower()
+            if "peak" in mname or "level" in mname:
+                continue
+            app = _clean_name(props.get("application.name") or props.get("application.process.binary") or "")
+            if app and app.lower() not in IGNORE_SYSTEM_PROCS and app not in apps:
+                apps.append(app)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return apps
+
+
+def _scan_proc_sensors(extra_rec: list[str]) -> tuple[list[str], list[str], list[str]]:
+    cam_apps: list[str] = []
+    rec_apps = list(extra_rec)
+    loc_apps: list[str] = []
+    video_devs = {str(p) for p in Path("/dev").glob("video*")}
+
+    for pid_dir in Path("/proc").iterdir():
+        if not pid_dir.name.isdigit():
+            continue
+        try:
+            comm = (pid_dir / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+            if not comm or comm.lower() in IGNORE_SYSTEM_PROCS:
+                continue
+            friendly = _clean_name(comm)
+            # Detect external screen recorders cleanly by cmdline
+            if comm in ("wf-recorder", "kooha", "simplescreenrecorder"):
+                if friendly not in rec_apps:
+                    rec_apps.append(friendly)
+            elif comm == "spectacle":
+                cmdline = (pid_dir / "cmdline").read_bytes().decode("utf-8", "ignore").replace("\0", " ")
+                if " -R " in cmdline or " --record" in cmdline:
+                    if "Spectacle" not in rec_apps:
+                        rec_apps.append("Spectacle")
+
+            # Check open camera (/dev/video*) or GeoClue / active video recording fd
+            if video_devs:
+                fd_dir = pid_dir / "fd"
+                for fd_entry in fd_dir.iterdir():
+                    try:
+                        target = os.readlink(fd_entry)
+                        if target in video_devs:
+                            if friendly not in cam_apps:
+                                cam_apps.append(friendly)
+                            break
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+    # Check GeoClue2 active location usage only if daemon owns its bus name
+    if shutil.which("busctl"):
+        try:
+            out = subprocess.check_output(
+                ["busctl", "--system", "get-property", "org.freedesktop.GeoClue2",
+                 "/org/freedesktop/GeoClue2/Manager", "org.freedesktop.GeoClue2.Manager", "InUse"],
+                text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+            ).strip()
+            if out == "b true":
+                loc_apps.append("Location Services")
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    return cam_apps, loc_apps, rec_apps
+
+
+def main() -> int:
+    airplay_on, vnc_on = _probe_airplay_and_vnc()
+    airdrop_on, airdrop_alias = _probe_airdrop()
+    _, base_rec = _probe_screen_record()
+    mic_apps = _probe_mic_apps()
+    cam_apps, loc_apps, rec_apps = _scan_proc_sensors(base_rec)
+
+    mic_on = bool(mic_apps)
+    cam_on = bool(cam_apps)
+    loc_on = bool(loc_apps)
+    rec_on = bool(rec_apps)
+
+    # Privacy dot color priority per specification:
+    # - All three (mic + cam + loc, or 3+ sensors active) -> orange (#ff9f0a)
+    # - Screen recording -> purple (#7d5cf6)
+    # - Microphone or camera -> green (#30d158)
+    # - Location -> blue (#0a84ff)
+    active_count = int(mic_on) + int(cam_on) + int(loc_on) + int(rec_on)
+    if (mic_on and cam_on and loc_on) or active_count >= 3:
+        dot_color = "#ff9f0a"
+    elif rec_on:
+        dot_color = "#7d5cf6"
+    elif mic_on or cam_on:
+        dot_color = "#30d158"
+    elif loc_on:
+        dot_color = "#0a84ff"
+    else:
+        dot_color = ""
+
+    badges: list[str] = []
+    parts: list[str] = []
+    if mic_on:
+        badges.append("mic")
+        parts.append("Mic: " + ", ".join(mic_apps))
+    if cam_on:
+        badges.append("cam")
+        parts.append("Camera: " + ", ".join(cam_apps))
+    if rec_on:
+        badges.append("rec")
+        parts.append("Screen: " + ", ".join(rec_apps))
+    if loc_on:
+        badges.append("loc")
+        parts.append("Location: " + ", ".join(loc_apps))
+
+    print(json.dumps({
+        "airplay": {"state": "running" if airplay_on else "stopped"},
+        "vnc": {"state": "running" if vnc_on else "stopped"},
+        "receiving": airdrop_on,
+        "alias": airdrop_alias,
+        "recording": rec_on,
+        "mic_apps": mic_apps,
+        "cam_apps": cam_apps,
+        "loc_apps": loc_apps,
+        "rec_apps": rec_apps,
+        "badges": badges,
+        "dot_color": dot_color,
+        "summary": "  ·  ".join(parts),
+    }))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -115,8 +115,9 @@ PlasmaCore.Dialog {
         }
         function contentWidth() {
             let width = 0;
+            if (!menu.actions) return menu.preferredWidth;
             for (const action of menu.actions) {
-                if (action.visible) width = Math.max(width, labelMetrics.advanceWidth(action.text));
+                if (action && action.visible) width = Math.max(width, labelMetrics.advanceWidth(action.text || ""));
             }
             return Math.min(menu.availableGeometry().width, Math.ceil(width) + 32 + dialogSvg.margins.left + dialogSvg.margins.right);
         }
@@ -154,16 +155,17 @@ PlasmaCore.Dialog {
                     objectName: "launcherOption"
                     required property var modelData
                     required property int index
+                    readonly property bool hasData: !!row.modelData
                     width: rows.width
-                    visible: modelData.visible
-                    height: !visible ? 0 : modelData.separator ? 10 : modelData.section ? 23 : 24
-                    enabled: !modelData.section && !modelData.separator && modelData.enabled
+                    visible: hasData && !!row.modelData.visible
+                    height: !visible ? 0 : row.modelData.separator ? 10 : row.modelData.section ? 23 : 24
+                    enabled: hasData && !row.modelData.section && !row.modelData.separator && !!row.modelData.enabled
                     focusPolicy: Qt.NoFocus
                     hoverEnabled: enabled
-                    Accessible.name: modelData.text
+                    Accessible.name: hasData ? (row.modelData.text || "") : ""
                     Accessible.role: Accessible.MenuItem
-                    Accessible.checkable: modelData.checkable
-                    Accessible.checked: modelData.checked
+                    Accessible.checkable: hasData && !!row.modelData.checkable
+                    Accessible.checked: hasData && !!row.modelData.checked
                     onHoveredChanged: {
                         if (hovered) menu.selectedIndex = index;
                         else if (menu.selectedIndex === index) menu.selectedIndex = -1;
@@ -173,7 +175,7 @@ PlasmaCore.Dialog {
                         radius: 8
                         color: row.enabled && menu.selectedIndex === row.index ? "#0a84ff" : "transparent"
                         Rectangle {
-                            visible: row.modelData.separator
+                            visible: row.hasData && !!row.modelData.separator
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -186,7 +188,7 @@ PlasmaCore.Dialog {
                     contentItem: Item {
                         Shape {
                             preferredRendererType: Shape.CurveRenderer
-                            visible: row.modelData.checkable && row.modelData.checked
+                            visible: row.hasData && !!row.modelData.checkable && !!row.modelData.checked
                             width: 9
                             height: 9
                             anchors.left: parent.left
@@ -211,22 +213,22 @@ PlasmaCore.Dialog {
                         }
                         Text {
                             id: label
-                            visible: !row.modelData.separator
+                            visible: row.hasData && !row.modelData.separator
                             anchors.left: parent.left
                             anchors.leftMargin: 16
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             readonly property rect inkBounds: rowMetrics.tightBoundingRect(text)
                             // Allow one pixel for the rasterized font's optical alignment.
-                            anchors.verticalCenterOffset: row.modelData.section ? 2.5
+                            anchors.verticalCenterOffset: (row.hasData && row.modelData.section) ? 2.5
                                 : height / 2 - baselineOffset - inkBounds.y - inkBounds.height / 2 + 1
-                            text: row.modelData.text
+                            text: row.hasData ? (row.modelData.text || "") : ""
                             elide: Text.ElideRight
                             font.family: menu.textFont
-                            font.pointSize: menu.textSize * (row.modelData.section ? 0.85 : 1.05)
-                            font.weight: row.modelData.section ? Font.DemiBold : Font.Normal
+                            font.pointSize: menu.textSize * ((row.hasData && row.modelData.section) ? 0.85 : 1.05)
+                            font.weight: (row.hasData && row.modelData.section) ? Font.DemiBold : Font.Normal
                             readonly property color baseInk: row.enabled && menu.selectedIndex === row.index ? "white"
-                                : row.modelData.section ? Qt.rgba(menu.textColor.r, menu.textColor.g, menu.textColor.b, 0.55)
+                                : (row.hasData && row.modelData.section) ? Qt.rgba(menu.textColor.r, menu.textColor.g, menu.textColor.b, 0.55)
                                 : menu.textColor
                             color: menu.contrastSettings.dynamicTinting
                                 ? NativeGlass.AdaptiveContrast.resolve(menu.backdrop, label, baseInk, row.background.color, "menu.options", row, menu.contentItem,

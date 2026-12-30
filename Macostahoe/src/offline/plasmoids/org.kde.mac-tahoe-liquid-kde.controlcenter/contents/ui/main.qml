@@ -133,6 +133,7 @@ PlasmoidItem {
         case "mirroring":     commands.run("toggleAirplay"); break;
         case "darkMode":      commands.run("auto"); break;
         case "screenshot":    commands.run("screenshot"); break;
+        case "screenRecord":  commands.run("toggleScreenRecord"); break;
         case "overview":      commands.run("overview"); break;
         case "settings":      if (settingsEntry.available) settingsEntry.trigger(); break;
         case "monitor":
@@ -682,6 +683,35 @@ PlasmoidItem {
                 mainText: i18n("Add Control Center")
             }
         }
+        Rectangle {
+            id: screenRecordPill
+            visible: root.inMenuBar && commands.recActive
+            Layout.preferredWidth: 28
+            Layout.preferredHeight: 20
+            Layout.alignment: Qt.AlignVCenter
+            radius: 10
+            color: "#7d5cf6"
+
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                width: 13
+                height: 13
+                roundToIconSize: false
+                source: Style.symbol("mac-screenrecord")
+                isMask: true
+                color: "#ffffff"
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: commands.run("stopScreenRecord")
+            }
+            PlasmaCore.ToolTipArea {
+                anchors.fill: parent
+                location: Plasmoid.location ?? PlasmaCore.Types.Floating
+                mainText: i18n("Screen Recording Active (Click to Stop)")
+            }
+        }
         PanelButton {
             id: controlCenter
             wallpaperTint: Plasmoid.location === PlasmaCore.Types.TopEdge
@@ -695,6 +725,24 @@ PlasmoidItem {
                 hudController.hideNow();
                 if (customPopup.visible) customPopup.visible = false;
                 popup.toggle();
+            }
+        }
+        Item {
+            id: privacyDotSlot
+            visible: root.inMenuBar && commands.privacyDotColor.length > 0
+            Layout.preferredWidth: 8
+            Layout.fillHeight: true
+            Rectangle {
+                anchors.centerIn: parent
+                width: 6
+                height: 6
+                radius: 3
+                color: commands.privacyDotColor
+            }
+            PlasmaCore.ToolTipArea {
+                anchors.fill: parent
+                location: Plasmoid.location ?? PlasmaCore.Types.Floating
+                mainText: commands.privacySummary.length > 0 ? commands.privacySummary : i18n("Privacy Indicator")
             }
         }
         PanelButton {
@@ -723,6 +771,13 @@ PlasmoidItem {
         menuBar = inMenuBar ? MenuBarSync.register(Plasmoid.containment) : null;
     }
     onInMenuBarChanged: joinMenuBar()
+    Timer {
+        id: privacyRefreshTimer
+        interval: 4000
+        repeat: true
+        running: root.inMenuBar
+        onTriggered: commands.refreshStates()
+    }
     Component.onCompleted: {
         joinMenuBar();
         topBarItems = LayoutData.parseTopBarItems(Plasmoid.configuration.topBarItems);

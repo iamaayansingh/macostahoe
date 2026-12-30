@@ -16,6 +16,14 @@ Support.DataSource {
     property bool airdropActive: false
     property string airdropAlias: ""
     property string activeMicApp: ""
+    property bool recActive: false
+    property var micApps: []
+    property var camApps: []
+    property var locApps: []
+    property var recApps: []
+    property var privacyBadges: []
+    property string privacyDotColor: ""
+    property string privacySummary: ""
     property int _seq: 0
 
     function _exec(shellCmd, tag) {
@@ -24,9 +32,7 @@ Support.DataSource {
     }
 
     function refreshStates() {
-        _exec('BIN="$HOME/.local/bin/airplay-vnc"; [ -x "$BIN" ] && "$BIN" status 2>/dev/null || true', "ap_status");
-        _exec('BIN="$HOME/.local/bin/mactahoe-airdrop"; [ -x "$BIN" ] && "$BIN" status 2>/dev/null || true', "ad_status");
-        _exec('pactl -f json list source-outputs 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); apps=[((o.get(\\"properties\\") or {}).get(\\"application.name\\") or (o.get(\\"properties\\") or {}).get(\\"application.process.binary\\") or \\"\\") for o in data if not o.get(\\"corked\\") and \\"peak\\" not in str((o.get(\\"properties\\") or {}).get(\\"media.name\\",\\"\\")).lower()]; print(json.dumps({\\"mic_app\\": next((a for a in apps if a and \\"pavucontrol\\" not in a.lower()), \\"\\")}))" 2>/dev/null || true', "mic_status");
+        _exec('BIN="$HOME/.local/bin/mactahoe-privacy-probe"; [ -x "$BIN" ] && "$BIN" 2>/dev/null || true', "probe_status");
     }
 
     function run(action) {
@@ -53,6 +59,15 @@ Support.DataSource {
         }
         if (action === "airdropSettings") {
             _exec('BIN="$HOME/.local/bin/mactahoe-airdrop"; [ -x "$BIN" ] && nohup "$BIN" settings >/dev/null 2>&1 &', "ad_ui");
+            return;
+        }
+        if (action === "toggleScreenRecord") {
+            _exec('BIN="$HOME/.local/bin/mactahoe-screenrecord"; [ -x "$BIN" ] && "$BIN" toggle 2>/dev/null || true', "sr_toggle");
+            return;
+        }
+        if (action === "stopScreenRecord") {
+            recActive = false;
+            _exec('BIN="$HOME/.local/bin/mactahoe-screenrecord"; [ -x "$BIN" ] && "$BIN" stop 2>/dev/null || true', "sr_stop");
             return;
         }
         if (action === "lowPowerOn") {
@@ -100,8 +115,23 @@ Support.DataSource {
             if (payload && payload.alias !== undefined) {
                 airdropAlias = String(payload.alias || "");
             }
-            if (payload && payload.mic_app !== undefined) {
+            if (payload && payload.recording !== undefined) {
+                recActive = Boolean(payload.recording);
+            }
+            if (payload && Array.isArray(payload.mic_apps)) {
+                micApps = payload.mic_apps;
+                activeMicApp = payload.mic_apps.length > 0 ? String(payload.mic_apps[0]) : "";
+            } else if (payload && payload.mic_app !== undefined) {
                 activeMicApp = String(payload.mic_app || "");
+            }
+            if (payload && Array.isArray(payload.cam_apps)) camApps = payload.cam_apps;
+            if (payload && Array.isArray(payload.loc_apps)) locApps = payload.loc_apps;
+            if (payload && Array.isArray(payload.rec_apps)) recApps = payload.rec_apps;
+            if (payload && Array.isArray(payload.badges)) privacyBadges = payload.badges;
+            if (payload && payload.dot_color !== undefined) privacyDotColor = String(payload.dot_color || "");
+            if (payload && payload.summary !== undefined) privacySummary = String(payload.summary || "");
+            if (sourceName.indexOf("sr_toggle") !== -1 || sourceName.indexOf("sr_stop") !== -1) {
+                refreshStates();
             }
         } catch (e) {}
     }

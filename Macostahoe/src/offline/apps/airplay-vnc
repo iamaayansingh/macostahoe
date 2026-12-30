@@ -36,7 +36,8 @@ VNC_CFG_DIR = Path.home() / ".config" / "vnc-tray"
 VNC_CFG_FILE = VNC_CFG_DIR / "config.json"
 
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/airplay-vnc-{os.getuid()}") / "airplay-vnc"
-APP_ICON_PATH = Path.home() / ".local/share/icons/hicolor/scalable/apps/airplay-vnc.svg"
+IPHONE_ICON_PATH = Path.home() / ".local/share/icons/hicolor/256x256/apps/iphone-mirroring.png"
+APP_ICON_PATH = IPHONE_ICON_PATH if IPHONE_ICON_PATH.exists() else (Path.home() / ".local/share/icons/hicolor/scalable/apps/airplay-vnc.svg")
 
 AIRPLAY_DEFAULTS: dict[str, Any] = {
     "name": "Kali Linux",
@@ -945,7 +946,7 @@ def run_ui(initial_tab: str = "airplay") -> int:
     from PyQt6 import QtCore, QtGui, QtWidgets
 
     NAV_ITEMS = (
-        ("airplay", "AirPlay", "#007aff", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon fill="white" points="12 15 17 21 7 21 12 15"/></svg>'),
+        ("airplay", "iPhone Mirroring", "#007aff", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5" fill="none" stroke="white" stroke-width="2"/><circle cx="12" cy="18.5" r="0.8" fill="white"/></svg>'),
         ("vnc", "Mirror Your Mac", "#5856d6", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="4" width="14" height="10" rx="2" fill="none" stroke="white" stroke-width="2"/><rect x="8" y="10" width="14" height="10" rx="2" fill="none" stroke="white" stroke-width="2"/></svg>'),
         ("info", "Connection Info", "#32ade6", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="white" stroke-width="2"/><path fill="none" stroke="white" stroke-width="2" stroke-linecap="round" d="M12 16v-4M12 8h.01"/></svg>'),
         ("logs", "Logs", "#8e8e93", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="white" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h12M4 17h16"/></svg>'),
@@ -954,7 +955,7 @@ def run_ui(initial_tab: str = "airplay") -> int:
     class TahoeAirPlayWindow(QtWidgets.QDialog):
         def __init__(self) -> None:
             super().__init__()
-            self.setWindowTitle("AirPlay & VNC")
+            self.setWindowTitle("iPhone Mirroring")
             if APP_ICON_PATH.exists():
                 self.setWindowIcon(QtGui.QIcon(str(APP_ICON_PATH)))
             self.setWindowFlags(QtCore.Qt.WindowType.Window | QtCore.Qt.WindowType.FramelessWindowHint)
@@ -990,7 +991,7 @@ def run_ui(initial_tab: str = "airplay") -> int:
             top_bar.addStretch()
             sb_lay.addLayout(top_bar)
 
-            self.sb_title = QtWidgets.QLabel("Screen Mirroring")
+            self.sb_title = QtWidgets.QLabel("iPhone Mirroring")
             self.sb_title.setObjectName("sidebarHeading")
             sb_lay.addWidget(self.sb_title)
 
@@ -1719,10 +1720,10 @@ def run_ui(initial_tab: str = "airplay") -> int:
             self.sb_vnc_lbl.setText("On" if vnc["state"] == "running" else vnc["state"].capitalize())
 
             self.ap_banner_lbl.setText(
-                f"AirPlay Receiver Active — {ap['visible_name']}" if self._ap_active
-                else (f"AirPlay Error: {ap['error']}" if ap["state"] == "error" else f"AirPlay Receiver Off ({ap['visible_name']})")
+                f"iPhone Mirroring Active — {ap['visible_name']}" if self._ap_active
+                else (f"iPhone Mirroring Error: {ap['error']}" if ap["state"] == "error" else f"iPhone Mirroring Off ({ap['visible_name']})")
             )
-            self.ap_toggle_btn.setText("Stop AirPlay" if self._ap_active else "Start AirPlay")
+            self.ap_toggle_btn.setText("Stop iPhone Mirroring" if self._ap_active else "Start iPhone Mirroring")
             self.ap_toggle_btn.setObjectName("dangerBtn" if self._ap_active else "primaryBtn")
             self.ap_toggle_btn.style().unpolish(self.ap_toggle_btn)
             self.ap_toggle_btn.style().polish(self.ap_toggle_btn)

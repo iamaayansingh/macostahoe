@@ -29,9 +29,10 @@ var CATALOG = [
     { id: "sharing",       label: "AirDrop",          subtitle: "Receiving",      category: "connectivity", symbol: "mac-airdrop",                  defaultSize: "medium", resizable: true,  prefKey: "showSharing",       keywords: "airdrop localsend file sharing" },
     { id: "media",         label: "Now Playing",      subtitle: "Media Controls", category: "media",        symbol: "audio-x-generic",              defaultSize: "large",  resizable: false, prefKey: "showMedia",         keywords: "music video media player song" },
     { id: "overview",      label: "Overview",         subtitle: "Windows",        category: "utilities",    symbol: "mac-stage-manager",            defaultSize: "small",  resizable: false, prefKey: "showOverview",      keywords: "overview stage manager spaces" },
-    { id: "mirroring",     label: "Screen Mirroring", subtitle: "AirPlay / VNC",  category: "display",      symbol: "mac-mirroring",                defaultSize: "small",  resizable: false, prefKey: "showMirroring",     keywords: "screen mirroring airplay vnc cast" },
+    { id: "mirroring",     label: "iPhone Mirroring", subtitle: "AirPlay",        category: "display",      symbol: "mac-mirroring",                defaultSize: "small",  resizable: false, prefKey: "showMirroring",     keywords: "iphone mirroring screen mirroring airplay vnc cast" },
     { id: "darkMode",      label: "Appearance",       subtitle: "Light / Dark",   category: "display",      symbol: "mac-appearance",               defaultSize: "small",  resizable: false, prefKey: "showDarkMode",      keywords: "dark mode light theme appearance" },
     { id: "screenshot",    label: "Screenshot",       subtitle: "Capture",        category: "utilities",    symbol: "mac-screenshot",               defaultSize: "small",  resizable: false, prefKey: "showScreenshot",    keywords: "screenshot capture spectacle" },
+    { id: "screenRecord",  label: "Screen Record",    subtitle: "4K GPU",         category: "display",      symbol: "mac-screenrecord",             defaultSize: "medium", resizable: true,  prefKey: "showScreenRecord",  keywords: "screen record video 4k gpu capture" },
     { id: "focus",         label: "Focus",            subtitle: "Do Not Disturb", category: "focus",        symbol: "weather-clear-night",          defaultSize: "medium", resizable: true,  prefKey: "showFocus",         keywords: "focus dnd do not disturb quiet" },
     { id: "battery",       label: "Battery",          subtitle: "Energy Mode",    category: "utilities",    symbol: "battery",                      defaultSize: "small",  resizable: true,  prefKey: "showBattery",       keywords: "battery power energy" },
     { id: "lowPower",      label: "Low Power Mode",   subtitle: "Save Battery",   category: "utilities",    symbol: "battery-20",                   defaultSize: "small",  resizable: true,  prefKey: "",                  keywords: "low power mode battery saver eco energy drain" },
@@ -54,8 +55,9 @@ var DEFAULT_LAYOUT = [
     { uid: "darkMode",   id: "darkMode",   row: 3, col: 0, size: "small"  },
     { uid: "screenshot", id: "screenshot", row: 3, col: 1, size: "small"  },
     { uid: "focus",      id: "focus",      row: 3, col: 2, size: "medium" },
-    { uid: "display",    id: "display",    row: 4, col: 0, size: "wide"   },
-    { uid: "audio",      id: "audio",      row: 5, col: 0, size: "wide"   }
+    { uid: "display",      id: "display",      row: 4, col: 0, size: "wide"   },
+    { uid: "audio",        id: "audio",        row: 5, col: 0, size: "wide"   },
+    { uid: "screenRecord", id: "screenRecord", row: 6, col: 0, size: "medium" }
 ];
 
 function catalogEntry(id) {
