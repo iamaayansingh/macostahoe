@@ -775,6 +775,13 @@ def _apply_post_update(apply_targets: list[str], latest: str) -> None:
                 shutil.copytree(tm_src / "contents", tm_dst / "contents", dirs_exist_ok=True)
                 shutil.copy2(tm_src / "metadata.json", tm_dst / "metadata.json")
 
+    if "plasmoids" in targets or "settings" in targets:
+        try:
+            from steps import layout as layout_step
+            layout_step._disable_screen_edge_glow()
+        except Exception as exc:
+            warn(f"Screen-edge glow update skipped: {exc}")
+
     if "lockscreen" in targets:
         lock_src_dir = OFFLINE_DIR / "lockscreen"
         lock_dst_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "plasma/shells/org.kde.plasma.desktop/contents/lockscreen"

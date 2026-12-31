@@ -30,8 +30,8 @@ from distro import (
 from dock_apps import install_selected
 from installer_choices import selected
 from localization import tr
-from steps._helpers import DATA_HOME, HOME, build_dir, have, kw_write, ok, offline, warn
-from utils import _pkg_cmd_root, pkg_sync_install, run_user
+from steps._helpers import DATA_HOME, HOME, build_dir, have, kw_write, ok, offline, qdbus_call, warn
+from utils import _pkg_cmd_root, kw_read, pkg_sync_install, run_user
 
 
 def _write_atomic(dest: Path, data: bytes, mode: int) -> None:
@@ -571,6 +571,166 @@ def _configure_low_ram_defaults(base_home: Path, config_home: Path) -> None:
             ])
 
 
+def _sync_bitchord_music_override(
+    src: Path,
+    base_home: Path,
+    base_data: Path,
+    apps_dir: Path,
+    png_icons_dir: Path,
+) -> bool:
+    """When BitChord is installed, present it as Music with the Apple Music icon."""
+    apple_music = src / "apple-music.png"
+    if not apple_music.is_file():
+        return False
+
+    search_dirs = (
+        apps_dir,
+        Path("/usr/local/share/applications"),
+        Path("/usr/share/applications"),
+        base_home / ".local/share/flatpak/exports/share/applications",
+        Path("/var/lib/flatpak/exports/share/applications"),
+        Path("/var/lib/snapd/desktop/applications"),
+    )
+    opt_bitchord = base_home / ".local/opt/bitchord"
+    found_files: list[Path] = []
+    for directory in search_dirs:
+        if not directory.is_dir():
+            continue
+        for candidate in sorted(directory.glob("*.desktop")):
+            name_low = candidate.name.lower()
+            if "bitchord" in name_low:
+                found_files.append(candidate)
+                continue
+            try:
+                head = candidate.read_text(encoding="utf-8", errors="ignore")[:800].lower()
+            except OSError:
+                continue
+            if "name=bitchord" in head or "startupwmclass=bitchord" in head:
+                found_files.append(candidate)
+    if (opt_bitchord / "bitchord.desktop").is_file():
+        found_files.append(opt_bitchord / "bitchord.desktop")
+
+    has_opt_bin = (opt_bitchord / "AppRun").is_file() or (opt_bitchord / "bitchord").is_file()
+    if not found_files and not has_opt_bin and not shutil.which("bitchord"):
+        return False
+
+    icon_bytes = apple_music.read_bytes()
+    for target_name in ("apple-music.png", "beatbox.png", "bitchord.png"):
+        _write_atomic(png_icons_dir / target_name, icon_bytes, 0o644)
+
+    icons_root = base_data / "icons"
+    if icons_root.is_dir():
+        for theme_dir in icons_root.glob("MacTahoeLiquidKde-Icons-*"):
+            apps256 = theme_dir / "apps/256"
+            if apps256.is_dir():
+                for target_name in ("beatbox.png", "bitchord.png"):
+                    _write_atomic(apps256 / target_name, icon_bytes, 0o644)
+                if have("gtk-update-icon-cache"):
+                    run_user(["gtk-update-icon-cache", "-q", "-t", "-f", str(theme_dir)],
+                             check=False, capture_output=True)
+
+    source_desktop = found_files[0] if found_files else None
+    raw_lines = []
+    if source_desktop is not None:
+        try:
+            raw_lines = source_desktop.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            raw_lines = []
+
+    exec_line = f"{opt_bitchord / 'AppRun'} %U" if (opt_bitchord / "AppRun").is_file() else (
+        f"{opt_bitchord / 'bitchord'} %U" if (opt_bitchord / "bitchord").is_file() else "bitchord %U"
+    )
+    try_exec = ""
+    categories = "AudioVideo;Audio;Player;"
+    startup_wm = "BitChord"
+    app_ver = ""
+    for line in raw_lines:
+        stripped = line.strip()
+        if stripped.startswith("Exec=") and not (opt_bitchord / "AppRun").is_file():
+            exec_line = stripped.split("=", 1)[1].strip() or exec_line
+        elif stripped.startswith("TryExec="):
+            try_exec = stripped.split("=", 1)[1].strip()
+        elif stripped.startswith("Categories="):
+            categories = stripped.split("=", 1)[1].strip() or categories
+        elif stripped.startswith("StartupWMClass="):
+            startup_wm = stripped.split("=", 1)[1].strip() or startup_wm
+        elif stripped.startswith("X-AppImage-Version="):
+            app_ver = stripped.split("=", 1)[1].strip()
+
+    out_lines = [
+        "[Desktop Entry]",
+        "Name=Music",
+        "GenericName=Music",
+        f"Exec={exec_line}",
+    ]
+    if try_exec:
+        out_lines.append(f"TryExec={try_exec}")
+    out_lines.extend([
+        "Terminal=false",
+        "Type=Application",
+        "Icon=apple-music",
+        f"StartupWMClass={startup_wm}",
+    ])
+    if app_ver:
+        out_lines.append(f"X-AppImage-Version={app_ver}")
+    out_lines.extend([
+        "Comment=Music player",
+        f"Categories={categories}",
+    ])
+    target_name = source_desktop.name if (source_desktop and source_desktop.parent in search_dirs) else "bitchord.desktop"
+    _write_atomic(apps_dir / target_name, ("\n".join(out_lines) + "\n").encode("utf-8"), 0o755)
+    return True
+
+
+def _configure_iphone_mirroring_kwin(base_home: Path, config_home: Path) -> None:
+    """Keep the iPhone Mirroring window borderless with native curved corners."""
+    import configparser
+
+    rules_path = config_home / "kwinrulesrc"
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    if rules_path.is_file():
+        try:
+            cp.read(rules_path, encoding="utf-8")
+        except (OSError, configparser.Error):
+            cp = configparser.ConfigParser(interpolation=None)
+            cp.optionxform = str
+
+    rule_id = "uxplay-iphone-mirroring"
+    existing = [r.strip() for r in cp.get("General", "rules", fallback="").split(",") if r.strip()]
+    if rule_id not in existing:
+        existing.append(rule_id)
+    if not cp.has_section("General"):
+        cp.add_section("General")
+    cp.set("General", "rules", ",".join(existing))
+    cp.set("General", "count", str(len(existing)))
+
+    if not cp.has_section(rule_id):
+        cp.add_section(rule_id)
+    for k, v in (
+        ("Description", "iPhone Mirroring Borderless Window"),
+        ("desktopfile", "uxplay"),
+        ("desktopfilerule", "2"),
+        ("noborder", "true"),
+        ("noborderrule", "2"),
+        ("wmclass", "uxplay"),
+        ("wmclassmatch", "2"),
+    ):
+        cp.set(rule_id, k, v)
+
+    import io
+    buf = io.StringIO()
+    cp.write(buf, space_around_delimiters=False)
+    _write_atomic(rules_path, buf.getvalue().encode("utf-8"), 0o600)
+
+    if base_home == HOME:
+        exclusions = [x.strip() for x in kw_read("kwinrc", "Round-Corners", "Exclusions").split(",") if x.strip()]
+        if "uxplay" not in exclusions:
+            exclusions.append("uxplay")
+            kw_write("--file", "kwinrc", "--group", "Round-Corners", "--key", "Exclusions", ",".join(exclusions))
+        qdbus_call("org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+
+
 def _configure_tahoe_osd_and_shortcuts(base_home: Path) -> None:
     """Disable Plasma's center OSD (inline Control Center HUD replaces it) and bind F5/F6 brightness."""
     if base_home != HOME:
@@ -638,6 +798,7 @@ def install_tahoe_helpers(
         ("mactahoe-clock.png", png_icons_dir / "mactahoe-clock.png", 0o644),
         ("mactahoe-calculator.png", png_icons_dir / "mactahoe-calculator.png", 0o644),
         ("iphone-mirroring.png", png_icons_dir / "iphone-mirroring.png", 0o644),
+        ("iphone-mirroring.png", png_icons_dir / "uxplay.png", 0o644),
     )
     installed = 0
     for name, dest, mode in copies:
@@ -670,6 +831,10 @@ def install_tahoe_helpers(
             )
             _write_atomic(apps_dir / fname, rendered.encode("utf-8"), 0o644)
             installed += 1
+
+    if _sync_bitchord_music_override(src, base_home, base_data, apps_dir, png_icons_dir):
+        installed += 1
+    _configure_iphone_mirroring_kwin(base_home, config_home)
 
     if have("update-desktop-database"):
         run_user(["update-desktop-database", str(apps_dir)], check=False, capture_output=True)
@@ -749,7 +914,7 @@ def uninstall_tahoe_helpers(
 
     for icon in ("airplay-vnc.svg", "mactahoe-airdrop.svg"):
         (icons_dir / icon).unlink(missing_ok=True)
-    for icon in ("mactahoe-reminders.png", "mactahoe-clock.png", "mactahoe-calculator.png", "iphone-mirroring.png"):
+    for icon in ("mactahoe-reminders.png", "mactahoe-clock.png", "mactahoe-calculator.png", "iphone-mirroring.png", "uxplay.png", "apple-music.png"):
         (base_data / "icons/hicolor/256x256/apps" / icon).unlink(missing_ok=True)
 
     ql_service = base_data / "dbus-1/services/org.gnome.NautilusPreviewer.service"

@@ -12,7 +12,8 @@
         "Renamed UxPlay AirPlay mirroring to iPhone Mirroring with official macOS Tahoe iPhone Mirroring icon",
         "Fixed MacOptionsMenu QML null TypeErrors, throttled Dock polling, tuned Brave Wayland GPU flags, downscaled oversized 1024px icons, and reduced idle RAM & plasmashell CPU usage",
         "Redesigned macOS 26 Tahoe Lock Screen with calibrated Liquid/Frosted glass curves, numeral-band BT.709 Auto Color, Time format & Password pill Frost controls synced live in Settings → Lock Screen",
-        "Added Dock Liquid Glass slider (0 liquid light-bend ↔ 100 frosted), fixed Dock margin overflow, and refined Control Center / Battery / Reminders widget sizing"
+        "Added Dock Liquid Glass slider (0 liquid light-bend ↔ 100 frosted), fixed Dock margin overflow & hover zoom margins, and refined Control Center / Battery / Reminders widget sizing",
+        "Disabled bottom screen-edge blue glow, rendered iPhone Mirroring in a borderless iPhone-curved window titled iPhone Mirroring with its own icon, and auto-mapped BitChord to Music with Apple Music icon"
       ],
       "apply": [
         "apps",

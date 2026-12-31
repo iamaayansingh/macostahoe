@@ -241,10 +241,23 @@ for (const panel of panelList) {
 DOCK_SCRIPT_ID = "mttkde-dock-follows-screen"
 
 
+def _disable_screen_edge_glow() -> None:
+    """Disable KWin's glowing blue screen-edge highlight along the hidden Dock edge."""
+    kw_write("--file", "kwinrc", "--group", "Plugins", "--key", "screenedgeEnabled", "false")
+    qdbus_call("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.unloadEffect", "screenedge")
+
+
+def _restore_screen_edge_glow() -> None:
+    """Restore KWin's default screen-edge highlight effect on uninstall."""
+    kw_write("--file", "kwinrc", "--group", "Plugins", "--key", "screenedgeEnabled", "--delete")
+    qdbus_call("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.loadEffect", "screenedge")
+
+
 def _configure_dock_flush() -> None:
     """Keep screen movement animated while Plasma reserves the native work area."""
     kw_write("--file", "kwinrc", "--group", "Script-" + DOCK_SCRIPT_ID, "--key", "FitAboveDock", "false")
     kw_write("--file", "kwinrc", "--group", "Effect-" + DOCK_FLUSH_ID, "--key", "FitAboveDock", "false")
+    _disable_screen_edge_glow()
     dest = DATA_HOME / "kwin/effects" / DOCK_FLUSH_ID
     if install_tree(offline("kwin-effects", "dock-flush"), dest, "Dock motion"):
         if not kw_write("--file", "kwinrc", "--group", "Plugins", "--key", DOCK_FLUSH_ID + "Enabled", "true"):
@@ -282,6 +295,7 @@ def _restore_reserved_dock_space():
 def refresh_installed_packages():
     """Refresh installed packages and repair the legacy always-visible Dock in place."""
     _restore_reserved_dock_space()
+    _disable_screen_edge_glow()
     if any(path.is_dir() for path in _colorizer_dirs()):
         _ensure_panel_colorizer()
 
@@ -1219,6 +1233,7 @@ def uninstall() -> None:
         kw_write("--file", "kwinrc", "--group", "Plugins", "--key", DOCK_FLUSH_ID + "Enabled", "false")
         qdbus_call("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.unloadEffect", DOCK_FLUSH_ID)
         remove_tree(DATA_HOME / "kwin/effects" / DOCK_FLUSH_ID, "Dock motion")
+    _restore_screen_edge_glow()
     dock_visibility_preference().unlink(missing_ok=True)
     has_theme_widgets = _layout_has_any_theme_widget()
     _clear_layout_marker()
