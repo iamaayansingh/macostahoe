@@ -14,6 +14,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Shapes
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as Support
@@ -24,12 +25,10 @@ Item {
     // "small" | "medium" | "large"
     property string variant: "medium"
 
-    readonly property int fixedW: variant === "small" ? 172 : 364
-    readonly property int fixedH: variant === "small" ? 172 : (variant === "medium" ? 162 : 356)
-    readonly property real cardRadius: variant === "small" ? 56 : 52
+    readonly property int fixedW: variant === "small" ? 168 : 352
+    readonly property int fixedH: variant === "small" ? 168 : (variant === "medium" ? 168 : 352)
+    readonly property real cardRadius: Math.round(Math.min(width > 0 ? width : fixedW, height > 0 ? height : fixedH) * 0.22)
 
-    width: fixedW
-    height: fixedH
     implicitWidth: fixedW
     implicitHeight: fixedH
 
@@ -92,10 +91,13 @@ Item {
         }
     }
 
+    readonly property bool activeVisible: widget.visible && (!widget.Window.window || widget.Window.window.visible)
+    onActiveVisibleChanged: if (activeVisible) widget.refreshDevices()
+
     Timer {
         interval: 4000
         repeat: true
-        running: true
+        running: widget.activeVisible
         triggeredOnStart: true
         onTriggered: widget.refreshDevices()
     }
@@ -273,12 +275,13 @@ Item {
     Item {
         visible: widget.variant === "small" && widget.devices.length <= 1
         anchors.fill: parent
-        anchors.margins: 14
+        anchors.margins: Math.round(Math.min(widget.width, widget.height) * 0.085)
 
         BatteryRing {
+            readonly property real ringD: Math.round(Math.min(parent.width, parent.height) * 0.56)
             x: 0; y: 0
-            width: 82; height: 82
-            diameter: 82
+            width: ringD; height: ringD
+            diameter: ringD
             device: widget.devices.length > 0 ? widget.devices[0] : null
             showPercent: false
         }
@@ -290,7 +293,7 @@ Item {
             text: widget.devices.length > 0 ? (Math.round(Number(widget.devices[0].percent) || 0) + "%") : "—"
             color: widget.fg
             font.family: "SF Pro Display"
-            font.pixelSize: 42
+            font.pixelSize: Math.round(Math.min(widget.width, widget.height) * 0.24)
             font.weight: Font.Normal
             font.letterSpacing: -1.0
         }
@@ -303,13 +306,14 @@ Item {
         columns: 2
         rowSpacing: 8
         columnSpacing: 8
+        readonly property real ringD: Math.max(48, Math.floor((Math.min(widget.width, widget.height) - 34) / 2))
 
         Repeater {
             model: 4
             delegate: BatteryRing {
                 required property int index
-                width: 70; height: 70
-                diameter: 70
+                width: parent.ringD; height: parent.ringD
+                diameter: parent.ringD
                 device: index < widget.devices.length ? widget.devices[index] : null
                 showPercent: false
             }
@@ -320,14 +324,16 @@ Item {
     Row {
         visible: widget.variant === "medium"
         anchors.centerIn: parent
-        spacing: 11
+        spacing: 10
+        readonly property real slotW: Math.max(60, Math.floor((widget.width - 28 - 30) / 4))
+        readonly property real ringD: Math.min(72, slotW)
 
         Repeater {
             model: 4
             delegate: BatteryRing {
                 required property int index
-                width: 78; height: 116
-                diameter: 74
+                width: parent.slotW; height: Math.min(116, widget.height - 28)
+                diameter: parent.ringD
                 device: index < widget.devices.length ? widget.devices[index] : null
                 showPercent: true
             }
@@ -338,10 +344,11 @@ Item {
     Column {
         visible: widget.variant === "large"
         anchors.fill: parent
-        anchors.leftMargin: 20
-        anchors.rightMargin: 20
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
         anchors.topMargin: 10
         anchors.bottomMargin: 10
+        readonly property real rowH: Math.max(42, Math.floor(height / 6))
 
         Repeater {
             model: 6
@@ -349,7 +356,7 @@ Item {
                 required property int index
                 readonly property var dev: index < widget.devices.length ? widget.devices[index] : null
                 width: parent.width
-                height: 56
+                height: parent.rowH
 
                 RowLayout {
                     visible: !!dev

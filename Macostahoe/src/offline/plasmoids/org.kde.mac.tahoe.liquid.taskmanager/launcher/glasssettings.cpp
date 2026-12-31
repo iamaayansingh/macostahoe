@@ -15,9 +15,11 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QJsonArray>
+#include <QDateTime>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -43,6 +45,22 @@ public:
     QTimer debounce;
     QByteArray publishedDocks;
     QByteArray publishedCorners;
+    QString watchedStamp;
+    static QString computeWatchedStamp()
+    {
+        const QString paths[] = {
+            QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/kwinrc"),
+            QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                + QStringLiteral("/mac-tahoe-liquid-kde/glass-surfaces/assets.json"),
+        };
+        QString out;
+        for (const QString &p : paths) {
+            const QFileInfo fi(p);
+            out += QStringLiteral("|%1:%2").arg(
+                fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1).arg(fi.size());
+        }
+        return out;
+    }
     static GlassSettingsStore *instance()
     {
         static auto *store = new GlassSettingsStore(qGuiApp);
@@ -55,8 +73,15 @@ public:
         connect(&debounce, &QTimer::timeout, this, &GlassSettingsStore::reload);
         // Directory watching survives atomic replacement of kwinrc.
         watcher.addPath(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation));
-        connect(&watcher, &QFileSystemWatcher::directoryChanged, &debounce, qOverload<>(&QTimer::start));
-        connect(&watcher, &QFileSystemWatcher::fileChanged, &debounce, qOverload<>(&QTimer::start));
+        watchedStamp = computeWatchedStamp();
+        const auto onFsChanged = [this] {
+            const QString next = computeWatchedStamp();
+            if (next == watchedStamp) return;
+            watchedStamp = next;
+            debounce.start();
+        };
+        connect(&watcher, &QFileSystemWatcher::directoryChanged, this, onFsChanged);
+        connect(&watcher, &QFileSystemWatcher::fileChanged, this, onFsChanged);
         connect(&theme, &Plasma::Theme::themeChanged, this, [this] { refreshWindows(); Q_EMIT changed(); });
         QDBusConnection::sessionBus().connect(QString(), QStringLiteral("/org/kde/MacTahoe/Glass"),
             QStringLiteral("org.kde.MacTahoe.Glass"), QStringLiteral("changed"), this, SLOT(reload()));

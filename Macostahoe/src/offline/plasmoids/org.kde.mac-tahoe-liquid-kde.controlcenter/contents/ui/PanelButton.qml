@@ -22,7 +22,7 @@ QQC.AbstractButton {
     property bool selected: false
     readonly property bool inTopBar: Plasmoid.location === PlasmaCore.Types.TopEdge
     property bool toolTipEnabled: inTopBar && !selected
-    property real iconSize: 16
+    property real iconSize: 15.5
     property real symbolOpacity: 1
     // A drawn status item (the battery) replaces the symbol; it reads the
     // adaptive menu-bar colour from glyphColor.

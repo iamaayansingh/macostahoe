@@ -4308,6 +4308,7 @@ class InstallerWindow(OpaqueSurface):
                 "menubar_foreground": "auto",
                 "menu_popup_style": "auto",
                 "dock_style": "auto",
+                "dock_glass": 100,
                 "dock_icon_size": 0,
                 "dock_spacing": -1,
                 "dock_hover_gap": -1,
@@ -4380,9 +4381,75 @@ class InstallerWindow(OpaqueSurface):
                           ("frosted", "Frosted glass")):
             dock_combo.addItem(self.t(text), val)
         dock_combo.setCurrentIndex(max(0, dock_combo.findData(state.get("dock_style", "auto"))))
-        dock_combo.currentIndexChanged.connect(lambda: apply_cli("--dock-style", dock_combo.currentData()))
         dock_row.addWidget(dock_combo)
         form.addLayout(dock_row)
+
+        # Dock Liquid Glass balance slider (0 = Liquid light-bend, 100 = Frosted)
+        from acrylic_glass_editor import SettingsSlider
+        glass_row = QHBoxLayout()
+        glass_label = self.label("Dock Liquid Glass")
+        glass_row.addWidget(glass_label, 1)
+        liquid_hint = QLabel(self.t("Liquid"))
+        liquid_hint.setFont(relative_font(self, .72))
+        liquid_hint.setStyleSheet("opacity: 0.72;")
+        glass_row.addWidget(liquid_hint)
+        glass_slider = SettingsSlider(Qt.Orientation.Horizontal)
+        glass_slider.setObjectName("dock-liquid-glass-slider")
+        glass_slider.setRange(0, 100)
+        glass_slider.setSingleStep(5)
+        glass_slider.setPageStep(10)
+        glass_slider.setFixedWidth(150)
+        initial_glass = max(0, min(100, int(state.get("dock_glass", 100))))
+        if state.get("dock_style") == "liquid":
+            initial_glass = 0
+        elif state.get("dock_style") == "frosted":
+            initial_glass = 100
+        glass_slider.setValue(initial_glass)
+        glass_slider.setAccessibleName(glass_label.text())
+        glass_row.addWidget(glass_slider)
+        frosted_hint = QLabel(self.t("Frosted"))
+        frosted_hint.setFont(relative_font(self, .72))
+        frosted_hint.setStyleSheet("opacity: 0.72;")
+        glass_row.addWidget(frosted_hint)
+        glass_pct = QLabel(f"{initial_glass}%")
+        glass_pct.setFont(relative_font(self, .74, QFont.Weight.Medium))
+        glass_pct.setFixedWidth(36)
+        glass_pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        glass_row.addWidget(glass_pct)
+        form.addLayout(glass_row)
+
+        dock_glass_timer = QTimer(glass_slider)
+        dock_glass_timer.setSingleShot(True)
+        dock_glass_timer.setInterval(45)
+
+        def commit_dock_glass():
+            val = glass_slider.value()
+            with QSignalBlocker(dock_combo):
+                dock_combo.setCurrentIndex(max(0, dock_combo.findData("auto")))
+            apply_cli("--dock-glass", str(val))
+
+        dock_glass_timer.timeout.connect(commit_dock_glass)
+
+        def on_dock_glass_changed(val):
+            glass_pct.setText(f"{val}%")
+            dock_glass_timer.start()
+
+        glass_slider.valueChanged.connect(on_dock_glass_changed)
+        glass_slider.sliderReleased.connect(lambda: (dock_glass_timer.stop(), commit_dock_glass()))
+
+        def on_dock_combo_changed():
+            style_val = dock_combo.currentData()
+            apply_cli("--dock-style", style_val)
+            if style_val == "liquid":
+                with QSignalBlocker(glass_slider):
+                    glass_slider.setValue(0)
+                glass_pct.setText("0%")
+            elif style_val == "frosted":
+                with QSignalBlocker(glass_slider):
+                    glass_slider.setValue(100)
+                glass_pct.setText("100%")
+
+        dock_combo.currentIndexChanged.connect(on_dock_combo_changed)
 
         expand_sw = SettingsSwitch(self.t("Expand Dock width on hover"))
         expand_sw.setObjectName("dock-hover-expand")
@@ -5835,9 +5902,16 @@ class InstallerWindow(OpaqueSurface):
         elif not cur_color.startswith("#"):
             cur_color = "#ffffff"
         try:
-            cur_frost = max(0, min(100, int(kread(lnf_groups, "timeFrost", "15"))))
+            cur_frost = max(0, min(100, int(kread(lnf_groups, "timeFrost", "14"))))
         except ValueError:
-            cur_frost = 15
+            cur_frost = 14
+        cur_format = (kread(lnf_groups, "timeFormat", "tahoe") or "tahoe").strip().lower()
+        if cur_format not in ("tahoe", "12h", "24h"):
+            cur_format = "tahoe"
+        try:
+            cur_pill_frost = max(0, min(100, int(kread(lnf_groups, "pillFrost", "35"))))
+        except ValueError:
+            cur_pill_frost = 35
         cur_wp = kread(wp_groups, "Image", "")
         if cur_wp.startswith("file://"):
             cur_wp = cur_wp[7:]
@@ -5846,6 +5920,8 @@ class InstallerWindow(OpaqueSurface):
             "style": cur_style,
             "color": cur_color,
             "frost": cur_frost,
+            "format": cur_format,
+            "pill_frost": cur_pill_frost,
             "wallpaper": cur_wp,
         }
 
@@ -5855,10 +5931,10 @@ class InstallerWindow(OpaqueSurface):
             "#fed7aa", "#fbcfe8", "#cbd5e1", "#111827",
         )
 
-        # Live Lock & Login Screen preview banner
+        # Live Lock & Login Screen preview banner (full macOS Tahoe Lock Screen layout)
         preview_card, preview_form = self.preference_card()
         preview_frame = QFrame()
-        preview_frame.setFixedHeight(190)
+        preview_frame.setFixedHeight(270)
         preview_frame.setStyleSheet("QFrame { border-radius: 12px; background: #1e293b; }")
         preview_bg = QLabel(preview_frame)
         preview_bg.setScaledContents(True)
@@ -5867,16 +5943,24 @@ class InstallerWindow(OpaqueSurface):
         overlay_col = QVBoxLayout(preview_frame)
         overlay_col.setContentsMargins(16, 18, 16, 18)
         overlay_col.setSpacing(2)
-        overlay_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        overlay_col.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        def formatted_time_text():
+            n = datetime.now()
+            if state["format"] == "24h":
+                return n.strftime("%H:%M")
+            if state["format"] == "12h":
+                return n.strftime("%-I:%M %p")
+            return n.strftime("%-I:%M")
 
         now = datetime.now()
         date_text = now.strftime("%A, %B %-d")
-        time_text = now.strftime("%-I:%M %p")
+        time_text = formatted_time_text()
         date_preview = QLabel(date_text)
         date_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         date_fam = loaded_families[0][1]
         date_font = QFont(date_fam) if date_fam else QFont()
-        date_font.setPixelSize(16)
+        date_font.setPixelSize(14)
         date_font.setWeight(QFont.Weight.DemiBold)
         date_preview.setFont(date_font)
 
@@ -5905,9 +5989,39 @@ class InstallerWindow(OpaqueSurface):
         style_time_labels = []
         swatch_buttons = []
 
-        _bg_cache = {"path": None, "img": None}
+        _bg_cache = {"path": None, "img": None, "avatar": None}
 
-        def render_glass_preview(tf: QFont, c: QColor, f_ratio: float):
+        def load_avatar_qimage(size_px: int):
+            if _bg_cache["avatar"] is not None:
+                return _bg_cache["avatar"]
+            import getpass
+            user_name = getpass.getuser()
+            candidates = (
+                Path.home() / ".face.icon",
+                Path.home() / ".face",
+                Path(f"/var/lib/AccountsService/icons/{user_name}"),
+            )
+            src_pix = QPixmap()
+            for cand in candidates:
+                if cand.is_file():
+                    p = QPixmap(str(cand))
+                    if not p.isNull():
+                        src_pix = p
+                        break
+            if src_pix.isNull():
+                _bg_cache["avatar"] = (None, user_name.capitalize())
+                return _bg_cache["avatar"]
+            side = min(src_pix.width(), src_pix.height())
+            x0 = (src_pix.width() - side) // 2
+            y0 = (src_pix.height() - side) // 2
+            cropped = src_pix.copy(x0, y0, side, side).scaled(
+                size_px, size_px, Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            _bg_cache["avatar"] = (cropped.toImage(), user_name.capitalize())
+            return _bg_cache["avatar"]
+
+        def render_glass_preview(tf: QFont, c: QColor, f_ratio: float, pill_ratio: float):
             try:
                 import numpy as np
                 from PIL import Image, ImageFilter
@@ -5915,7 +6029,8 @@ class InstallerWindow(OpaqueSurface):
             except Exception:
                 return None
 
-            w, h = 740, 190
+            w, h = 740, 270
+            cur_time_text = formatted_time_text()
             wp_path = state["wallpaper"] or ""
             if _bg_cache["path"] != wp_path or _bg_cache["img"] is None:
                 bg_qimg = QImage(w, h, QImage.Format.Format_RGBA8888)
@@ -5952,9 +6067,9 @@ class InstallerWindow(OpaqueSurface):
             dfm = mp.fontMetrics()
             mp.setFont(tf)
             tfm = mp.fontMetrics()
-            total_h = dfm.height() + 2 + tfm.height()
-            top_y = max(4, (h - total_h) // 2)
-            mp.drawText(0, top_y + dfm.height() + 2, w, tfm.height(), Qt.AlignmentFlag.AlignCenter, time_text)
+            total_h = dfm.height() + tfm.height()
+            top_y = 22
+            mp.drawText(0, top_y + dfm.height() - 2, w, tfm.height(), Qt.AlignmentFlag.AlignCenter, cur_time_text)
             mp.end()
 
             mptr = mask_qimg.bits()
@@ -5973,16 +6088,16 @@ class InstallerWindow(OpaqueSurface):
             halo = (np.asarray(halo_img, dtype=np.float32) / 255.0) * (1.0 - alpha)
             halo_alpha = np.clip(halo * (0.68 - 0.22 * f_ratio), 0.0, 0.50)
 
-            # Blurred vs crisp backdrop matching LockTextGlass curves
-            blur_r = 0.0 if f_ratio <= 0.04 else (1.5 + ((f_ratio - 0.04) / 0.96) * 8.5)
+            # Blurred vs crisp backdrop matching LockTextGlass macOS 26 Tahoe curves
+            blur_r = 0.0 if f_ratio <= 0.04 else (1.5 + ((f_ratio - 0.04) / 0.96) * 10.5)
             if blur_r > 0.0:
                 bg_pil = Image.fromarray(base_arr[:, :, :3], mode="RGB").filter(ImageFilter.GaussianBlur(radius=blur_r))
                 sample_src = np.asarray(bg_pil, dtype=np.float32)
             else:
                 sample_src = base_arr[:, :, :3].astype(np.float32)
 
-            refract_px = 24.0 * (1.0 - 0.85 * f_ratio)
-            chroma_px = 0.8 * (1.0 - f_ratio)
+            refract_px = 26.0 * (1.0 - 0.85 * f_ratio)
+            chroma_px = 0.9 * (1.0 - f_ratio)
             yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
             sx = xx - gx * refract_px
             sy = yy - gy * refract_px
@@ -6000,19 +6115,24 @@ class InstallerWindow(OpaqueSurface):
             glass_rgb[:, :, 2] = sample_src[iy_b, ix_b, 2]
 
             if state["color"].lower() == "auto":
-                crop = base_arr[max(0, top_y):min(h, top_y + total_h), w // 4:(3 * w) // 4, :3].astype(np.float32)
+                numeral_top = min(h - 1, top_y + max(0, dfm.height() - 2))
+                numeral_bot = min(h, numeral_top + tfm.height())
+                crop = base_arr[numeral_top:numeral_bot, w // 4:(3 * w) // 4, :3].astype(np.float32)
                 if crop.size > 0:
                     bg_mean = crop.mean(axis=(0, 1)) / 255.0
-                    bg_luma = float(0.299 * bg_mean[0] + 0.587 * bg_mean[1] + 0.114 * bg_mean[2])
-                    if bg_luma > 0.78:
-                        c = QColor.fromRgbF(0.12 + 0.10 * float(bg_mean[0]),
-                                            0.16 + 0.10 * float(bg_mean[1]),
-                                            0.22 + 0.10 * float(bg_mean[2]))
-                        date_c = QColor("#111827")
+                    bg_luma = float(0.2126 * bg_mean[0] + 0.7152 * bg_mean[1] + 0.0722 * bg_mean[2])
+                    sat_r = max(0.0, min(1.0, bg_luma + (float(bg_mean[0]) - bg_luma) * 1.25))
+                    sat_g = max(0.0, min(1.0, bg_luma + (float(bg_mean[1]) - bg_luma) * 1.25))
+                    sat_b = max(0.0, min(1.0, bg_luma + (float(bg_mean[2]) - bg_luma) * 1.25))
+                    if bg_luma > 0.68:
+                        c = QColor.fromRgbF(0.08 + 0.16 * sat_r,
+                                            0.11 + 0.16 * sat_g,
+                                            0.16 + 0.18 * sat_b)
+                        date_c = QColor("#0f172a")
                     else:
-                        c = QColor.fromRgbF(0.55 + 0.45 * float(bg_mean[0]),
-                                            0.55 + 0.45 * float(bg_mean[1]),
-                                            0.55 + 0.45 * float(bg_mean[2]))
+                        c = QColor.fromRgbF(0.58 + 0.42 * sat_r,
+                                            0.58 + 0.42 * sat_g,
+                                            0.58 + 0.42 * sat_b)
                         date_c = QColor("#ffffff")
                 else:
                     c = QColor("#ffffff")
@@ -6021,17 +6141,18 @@ class InstallerWindow(OpaqueSurface):
                 date_c = QColor(c)
 
             is_white = c.redF() > 0.94 and c.greenF() > 0.94 and c.blueF() > 0.94
-            tint_alpha = (0.04 + 0.68 * f_ratio) if is_white else (0.16 + 0.52 * f_ratio)
+            is_light_ink = (0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()) > 0.50
+            tint_alpha = (0.04 + 0.72 * f_ratio) if is_white else (0.10 + 0.64 * f_ratio)
             tint_rgb = np.array([c.red(), c.green(), c.blue()], dtype=np.float32)
             glass_rgb = glass_rgb * (1.0 - tint_alpha) + tint_rgb * tint_alpha
 
             # Crisp glossy specular rim highlight along inner glyph contour
             rim_band = np.clip(edge_mag * 5.0, 0.0, 1.0) ** 1.6
-            spec = rim_band * (0.82 - 0.58 * f_ratio)
+            spec = rim_band * (0.86 - 0.60 * f_ratio)
             glass_rgb = np.clip(glass_rgb + spec[:, :, None] * 255.0, 0.0, 255.0)
 
             base_f = base_arr[:, :, :3].astype(np.float32)
-            outline_rgb = np.array([5.0, 13.0, 26.0], dtype=np.float32)
+            outline_rgb = np.array([5.0, 13.0, 26.0], dtype=np.float32) if is_light_ink else np.array([242.0, 247.0, 255.0], dtype=np.float32)
             comp_bg = base_f * (1.0 - halo_alpha[:, :, None]) + outline_rgb * halo_alpha[:, :, None]
             out_rgb = comp_bg * (1.0 - alpha[:, :, None]) + glass_rgb * alpha[:, :, None]
             out_rgba = np.empty((h, w, 4), dtype=np.uint8)
@@ -6052,6 +6173,61 @@ class InstallerWindow(OpaqueSurface):
             date_col.setAlphaF(0.88 + 0.12 * f_ratio)
             dp.setPen(date_col)
             dp.drawText(0, top_y, w, dfm.height(), Qt.AlignmentFlag.AlignCenter, date_text)
+
+            # Bottom macOS Tahoe user avatar + name + frosted Liquid Glass "Enter Password" pill
+            pill_w, pill_h = 136, 22
+            pill_x = (w - pill_w) // 2
+            pill_y = h - 18 - pill_h
+            # Blurred backdrop crop inside the rounded password capsule
+            pill_blur_r = 2.0 + 7.5 * pill_ratio
+            pill_crop = Image.fromarray(base_arr[pill_y - 4:pill_y + pill_h + 4, pill_x - 4:pill_x + pill_w + 4, :3], mode="RGB")
+            pill_blurred = pill_crop.filter(ImageFilter.GaussianBlur(radius=pill_blur_r)).crop((4, 4, 4 + pill_w, 4 + pill_h))
+            pill_rgba = np.dstack([np.asarray(pill_blurred), np.full((pill_h, pill_w), 255, dtype=np.uint8)]).copy()
+            pill_qimg = QImage(pill_rgba.data, pill_w, pill_h, pill_w * 4, QImage.Format.Format_RGBA8888).copy()
+
+            pill_path = QPainterPath()
+            pill_path.addRoundedRect(QRectF(pill_x, pill_y, pill_w, pill_h), pill_h / 2.0, pill_h / 2.0)
+            dp.save()
+            dp.setClipPath(pill_path)
+            dp.drawImage(pill_x, pill_y, pill_qimg)
+            dp.fillRect(pill_x, pill_y, pill_w, pill_h, QColor(255, 255, 255, round(255 * (0.10 + 0.18 * pill_ratio))))
+            dp.restore()
+            dp.setPen(QPen(QColor(255, 255, 255, round(255 * (0.28 + 0.14 * pill_ratio))), 1.0))
+            dp.setBrush(Qt.BrushStyle.NoBrush)
+            dp.drawRoundedRect(QRectF(pill_x + 0.5, pill_y + 0.5, pill_w - 1.0, pill_h - 1.0), pill_h / 2.0, pill_h / 2.0)
+
+            pill_font = QFont(date_fam) if date_fam else QFont()
+            pill_font.setPixelSize(9)
+            pill_font.setWeight(QFont.Weight.Medium)
+            dp.setFont(pill_font)
+            dp.setPen(QColor(255, 255, 255, 175))
+            dp.drawText(pill_x, pill_y, pill_w, pill_h, Qt.AlignmentFlag.AlignCenter, self.t("Enter Password"))
+
+            av_size = 38
+            av_x = (w - av_size) // 2
+            av_y = pill_y - 24 - av_size
+            ava_img, disp_name = load_avatar_qimage(av_size)
+            name_font = QFont(date_fam) if date_fam else QFont()
+            name_font.setPixelSize(11)
+            name_font.setWeight(QFont.Weight.DemiBold)
+            dp.setFont(name_font)
+            dp.setPen(QColor(0, 0, 0, 80))
+            dp.drawText(0, av_y + av_size + 5, w, 16, Qt.AlignmentFlag.AlignCenter, disp_name)
+            dp.setPen(QColor(255, 255, 255, 242))
+            dp.drawText(0, av_y + av_size + 4, w, 16, Qt.AlignmentFlag.AlignCenter, disp_name)
+
+            av_path = QPainterPath()
+            av_path.addEllipse(QRectF(av_x, av_y, av_size, av_size))
+            dp.save()
+            dp.setClipPath(av_path)
+            if ava_img is not None:
+                dp.drawImage(av_x, av_y, ava_img)
+            else:
+                dp.fillRect(av_x, av_y, av_size, av_size, QColor(255, 255, 255, 55))
+            dp.restore()
+            dp.setPen(QPen(QColor(255, 255, 255, 72), 1.0))
+            dp.drawEllipse(QRectF(av_x + 0.5, av_y + 0.5, av_size - 1.0, av_size - 1.0))
+
             dp.end()
             return QPixmap.fromImage(qout)
 
@@ -6061,6 +6237,7 @@ class InstallerWindow(OpaqueSurface):
             if not c.isValid():
                 c = QColor("#ffffff")
             f_ratio = max(0.0, min(1.0, state["frost"] / 100.0))
+            pill_ratio = max(0.0, min(1.0, state["pill_frost"] / 100.0))
             alpha = 0.34 + 0.56 * f_ratio
             rgba = f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha:.2f})"
             date_alpha = min(0.95, alpha + 0.08)
@@ -6069,12 +6246,12 @@ class InstallerWindow(OpaqueSurface):
             idx = state["style"]
             fam = loaded_families[idx][1]
             tf = QFont(fam) if fam else QFont()
-            tf.setPixelSize(68)
-            tf.setBold(idx in (0, 1))
+            tf.setPixelSize(62)
+            tf.setWeight(QFont.Weight.DemiBold)
 
             pw = max(620, preview_frame.width() or 740)
-            preview_bg.setGeometry(0, 0, pw, 190)
-            rendered = render_glass_preview(tf, c, f_ratio)
+            preview_bg.setGeometry(0, 0, pw, 270)
+            rendered = render_glass_preview(tf, c, f_ratio, pill_ratio)
             if rendered is not None:
                 preview_bg.setPixmap(rendered)
                 date_preview.hide()
@@ -6082,10 +6259,11 @@ class InstallerWindow(OpaqueSurface):
             else:
                 date_preview.show()
                 time_preview.show()
+                time_preview.setText(formatted_time_text())
                 if state["wallpaper"] and Path(state["wallpaper"]).is_file():
                     pix = QPixmap(state["wallpaper"])
                     if not pix.isNull():
-                        scaled = pix.scaled(pw, 190, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                        scaled = pix.scaled(pw, 270, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                             Qt.TransformationMode.SmoothTransformation)
                         preview_bg.setPixmap(scaled)
                 else:
@@ -6118,11 +6296,16 @@ class InstallerWindow(OpaqueSurface):
             frost_val_label.setText(
                 self.t("Liquid") if state["frost"] <= 20 else (self.t("Frosted") if state["frost"] >= 80 else f"{state['frost']}%")
             )
+            pill_frost_val.setText(
+                self.t("Clear") if state["pill_frost"] <= 20 else (self.t("Frosted") if state["pill_frost"] >= 80 else f"{state['pill_frost']}%")
+            )
 
         def save_clock():
             kwrite(lnf_groups, "timeFontStyle", state["style"])
             kwrite(lnf_groups, "timeColor", state["color"])
             kwrite(lnf_groups, "timeFrost", state["frost"])
+            kwrite(lnf_groups, "timeFormat", state["format"])
+            kwrite(lnf_groups, "pillFrost", state["pill_frost"])
             sync_sddm()
             sync_note.setText(self.t("Saved & synced to Lock Screen and Login Screen (SDDM)"))
 
@@ -6138,7 +6321,7 @@ class InstallerWindow(OpaqueSurface):
             lbl_12.setAlignment(Qt.AlignmentFlag.AlignCenter)
             f12 = QFont(fam) if fam else QFont()
             f12.setPixelSize(30)
-            f12.setBold(i in (0, 1))
+            f12.setWeight(QFont.Weight.DemiBold)
             lbl_12.setFont(f12)
             lbl_name = QLabel(label_txt)
             lbl_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -6191,6 +6374,62 @@ class InstallerWindow(OpaqueSurface):
         op_row.addWidget(frosted_lbl)
         op_row.addWidget(frost_val_label)
         look_form.addLayout(op_row)
+
+        pill_row = QHBoxLayout()
+        pill_row.setSpacing(10)
+        pill_lbl = QLabel(self.t("Password pill"))
+        pill_lbl.setFont(relative_font(self, .80, QFont.Weight.Medium))
+        pill_clear_lbl = QLabel(self.t("Liquid"))
+        pill_clear_lbl.setFont(relative_font(self, .72))
+        pill_slider = SettingsSlider(Qt.Orientation.Horizontal)
+        pill_slider.setObjectName("lockscreen-pill-frost-slider")
+        pill_slider.setRange(0, 100)
+        pill_slider.setSingleStep(5)
+        pill_slider.setValue(state["pill_frost"])
+        pill_fros_lbl = QLabel(self.t("Frosted"))
+        pill_fros_lbl.setFont(relative_font(self, .72))
+        pill_frost_val = QLabel("")
+        pill_frost_val.setMinimumWidth(52)
+        pill_frost_val.setFont(relative_font(self, .72))
+
+        def on_pill_frost_change(val):
+            state["pill_frost"] = int(val)
+            refresh_ui()
+            op_timer.start()
+
+        pill_slider.valueChanged.connect(on_pill_frost_change)
+        pill_slider.sliderReleased.connect(lambda: (op_timer.stop(), save_clock()))
+        pill_row.addWidget(pill_lbl)
+        pill_row.addWidget(pill_clear_lbl)
+        pill_row.addWidget(pill_slider, 1)
+        pill_row.addWidget(pill_fros_lbl)
+        pill_row.addWidget(pill_frost_val)
+        look_form.addLayout(pill_row)
+
+        fmt_row = QHBoxLayout()
+        fmt_row.setSpacing(10)
+        fmt_lbl = QLabel(self.t("Time format"))
+        fmt_lbl.setFont(relative_font(self, .80, QFont.Weight.Medium))
+        fmt_combo = GlassComboBox()
+        fmt_combo.setObjectName("lockscreen-time-format")
+        fmt_combo.setFixedWidth(PREFERENCE_SELECTOR_WIDTH)
+        for val, text in (
+            ("tahoe", "12-hour (Tahoe, no AM/PM)"),
+            ("12h", "12-hour (AM/PM)"),
+            ("24h", "24-hour"),
+        ):
+            fmt_combo.addItem(self.t(text), val)
+        fmt_combo.setCurrentIndex(max(0, fmt_combo.findData(state["format"])))
+
+        def on_format_change():
+            state["format"] = fmt_combo.currentData()
+            refresh_ui()
+            save_clock()
+
+        fmt_combo.currentIndexChanged.connect(on_format_change)
+        fmt_row.addWidget(fmt_lbl, 1)
+        fmt_row.addWidget(fmt_combo)
+        look_form.addLayout(fmt_row)
 
         col_row = QHBoxLayout()
         col_row.setSpacing(8)

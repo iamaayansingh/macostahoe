@@ -167,10 +167,12 @@ def _install_lockscreen() -> None:
     # Match Tahoe lock screen typography defaults without touching custom user color unless unset.
     kw_write("--file", "kscreenlockerrc", "--group", "Greeter", "--key", "WallpaperPlugin", "org.kde.image")
     for key, val in (
-        ("timeColor", "#cbd5e1"),
+        ("timeColor", "auto"),
         ("timeFontStyle", "0"),
-        ("timeFrost", "43"),
+        ("timeFrost", "14"),
         ("timeOpacity", "100"),
+        ("timeFormat", "tahoe"),
+        ("pillFrost", "35"),
     ):
         kw_write("--file", "kscreenlockerrc", "--group", "Greeter", "--group", "LnF", "--group", "General", "--key", key, val)
 
@@ -308,7 +310,7 @@ def uninstall() -> None:
     cleanup_plasma_shell_override(DATA_HOME)
 
     if shutil.which("kwriteconfig6"):
-        for key in ("timeColor", "timeFontStyle", "timeFrost", "timeOpacity"):
+        for key in ("timeColor", "timeFontStyle", "timeFrost", "timeOpacity", "timeFormat", "pillFrost"):
             run_user(
                 ["kwriteconfig6", "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "LnF", "--group", "General", "--key", key, "--delete"],
                 check=False, capture_output=True,

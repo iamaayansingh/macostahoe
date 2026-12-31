@@ -31,6 +31,14 @@
       <label>Clock glass style from Liquid (0) to Frosted (100).</label>
       <default>15</default>
     </entry>
+    <entry name="timeFormat" type="String">
+      <label>Lock Screen clock format (tahoe, 12h, or 24h).</label>
+      <default>tahoe</default>
+    </entry>
+    <entry name="pillFrost" type="Int">
+      <label>Password pill glass style from Liquid (0) to Frosted (100).</label>
+      <default>35</default>
+    </entry>
   </group>
 
 </kcfg>

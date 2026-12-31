@@ -44,19 +44,21 @@ var CATALOG = [
 
 var COLS = 2;
 var MAX_ROWS = 40;
-var CELL_W = 192;
-var CELL_H = 192;
+var CELL_W = 168;
+var CELL_H = 168;
 var GAP = 16;
 
+// Match real macOS Tahoe Notification Center proportions:
+// Small (~158pt -> 168px), Medium (~338x158pt -> 352x168px), Large (~338x354pt -> 352x352px).
 function desktopCellSize(screenHeight) {
     var h = (typeof screenHeight === "number" && screenHeight > 200) ? screenHeight : 768;
-    var requested = Math.min(208, Math.max(160, Math.floor((h - 188) / 3)));
-    return Math.round(requested / GAP) * GAP;
+    var requested = Math.min(172, Math.max(158, Math.floor(h * 0.195)));
+    return Math.round(requested / 2) * 2;
 }
 
 function panelContentWidth(screenHeight) {
     var sz = desktopCellSize(screenHeight);
-    return Math.max(364, COLS * sz + (COLS - 1) * GAP);
+    return COLS * sz + (COLS - 1) * GAP;
 }
 
 function entryById(id) {
@@ -84,11 +86,11 @@ function spanFor(id) {
 
 function exactDesktopSize(id, cellSize) {
     var sz = (typeof cellSize === "number" && cellSize > 0) ? cellSize : CELL_W;
-    if (id === "batteries-small") return { width: 172, height: 172 };
-    if (id === "batteries-medium") return { width: 364, height: 162 };
-    if (id === "batteries-large") return { width: 364, height: 356 };
-    if (id === "reminders") return { width: 364, height: 162 };
-    return { width: sz, height: sz };
+    var sp = spanFor(id);
+    return {
+        width: sp.w * sz + (sp.w - 1) * GAP,
+        height: sp.h * sz + (sp.h - 1) * GAP
+    };
 }
 
 function pixelRectFor(item, cellSize) {

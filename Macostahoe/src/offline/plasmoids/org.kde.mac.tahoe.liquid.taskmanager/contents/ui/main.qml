@@ -186,10 +186,16 @@ PlasmoidItem {
             y: refFrame ? refFrame.y + Math.max(0, refFrame.height - tasks.dockVisualHeight) : 0
             width: refFrame ? Math.max(40, pillRect[1] - pillRect[0]) : 0
             height: refFrame ? Math.min(refFrame.height, tasks.dockVisualHeight) : 0
-            onXChanged: if (tasks.Window.window) tasks.Window.window.requestUpdate()
-            onYChanged: if (tasks.Window.window) tasks.Window.window.requestUpdate()
-            onWidthChanged: if (tasks.Window.window) tasks.Window.window.requestUpdate()
-            onHeightChanged: if (tasks.Window.window) tasks.Window.window.requestUpdate()
+            function syncIdleMask() {
+                if (tasks.Window.window && !tasks.dockHoverActive) {
+                    Qt.callLater(() => {
+                        if (tasks.Window.window)
+                            tasks.Window.window.requestUpdate();
+                    });
+                }
+            }
+            onXChanged: syncIdleMask()
+            onWidthChanged: syncIdleMask()
         }
     }
 
@@ -410,9 +416,9 @@ PlasmoidItem {
     Behavior on continuousHoverPosition {
         id: positionBehavior
         enabled: positionBehavior.targetValue >= -0.5 && continuousHoverPosition >= -0.5
-        NumberAnimation {
-            duration: 60
-            easing.type: Easing.OutCubic
+        SmoothedAnimation {
+            velocity: 18
+            maximumEasingTime: 65
         }
     }
 
@@ -420,6 +426,20 @@ PlasmoidItem {
         if (dockHoverProgress <= 0.0) {
             continuousHoverPosition = -1.0;
         }
+    }
+
+    property real _cachedTaskOriginTick: -1.0
+    property real _cachedTaskOriginX: 0.0
+
+    function taskCenterSceneX(item): real {
+        const tick = NativeLauncher.DockMetrics.wavePointerX
+            + NativeLauncher.DockMetrics.waveProgress * 100000.0
+            + taskList.x * 13.0 + taskList.width * 7.0 + tasks.x * 17.0;
+        if (tick !== _cachedTaskOriginTick) {
+            _cachedTaskOriginTick = tick;
+            _cachedTaskOriginX = taskList.mapToItem(null, 0, 0).x;
+        }
+        return _cachedTaskOriginX + item.x + item.width * 0.5;
     }
 
     function magnificationFactorForIndex(index: int): real {
@@ -431,7 +451,7 @@ PlasmoidItem {
             const item = taskRepeater.itemAt(index);
             if (!item) return 0.0;
             const _tick = NativeLauncher.DockMetrics.wavePointerX + NativeLauncher.DockMetrics.waveProgress;
-            const cx = taskList.mapToItem(null, item.x + item.width / 2, 0).x;
+            const cx = taskCenterSceneX(item);
             return NativeLauncher.DockMetrics.waveFactorAt(win, cx);
         }
         if (dockHoverProgress <= 0.0 || !isFinite(continuousHoverPosition)
@@ -460,7 +480,7 @@ PlasmoidItem {
             const item = taskRepeater.itemAt(index);
             if (!item) return 0.0;
             const _tick = NativeLauncher.DockMetrics.wavePointerX + NativeLauncher.DockMetrics.waveProgress;
-            const cx = taskList.mapToItem(null, item.x + item.width / 2, 0).x;
+            const cx = taskCenterSceneX(item);
             return NativeLauncher.DockMetrics.waveShiftAt(win, cx);
         }
         return 0.0;

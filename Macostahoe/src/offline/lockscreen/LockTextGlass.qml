@@ -19,16 +19,17 @@ Item {
     readonly property real f: Math.max(0.0, Math.min(1.0, frostRatio))
     readonly property color effectiveTint: autoTint ? autoTintColor : tintColor
     readonly property bool isWhiteTint: effectiveTint.r > 0.94 && effectiveTint.g > 0.94 && effectiveTint.b > 0.94
+    readonly property bool isLightInk: (effectiveTint.r * 0.2126 + effectiveTint.g * 0.7152 + effectiveTint.b * 0.0722) > 0.50
 
-    // Calibrated Liquid (f=0) -> Frosted (f=1) material curves
-    readonly property real refractThickness: 22.0 - 12.0 * f
-    readonly property real refractIOR: 1.68 - 0.44 * f
-    readonly property real refractScale: 58.0 - 50.0 * f
-    readonly property real chromaStrength: 0.11 * (1.0 - f)
+    // Calibrated Liquid (f=0) -> Frosted (f=1) material curves matching macOS 26 Tahoe
+    readonly property real refractThickness: 24.0 - 14.0 * f
+    readonly property real refractIOR: 1.70 - 0.44 * f
+    readonly property real refractScale: 62.0 - 52.0 * f
+    readonly property real chromaStrength: 0.12 * (1.0 - f)
     // liquidglasstext.frag scales edgeSpec by specStrength * 0.22
-    readonly property real specStrength: 4.30 - 3.00 * f
-    readonly property real blurRadius: f <= 0.04 ? 0.0 : (1.5 + ((f - 0.04) / 0.96) * 9.5)
-    readonly property real tintAlpha: isWhiteTint ? (0.04 + 0.68 * f) : (0.16 + 0.52 * f)
+    readonly property real specStrength: 4.50 - 3.15 * f
+    readonly property real blurRadius: f <= 0.04 ? 0.0 : (1.5 + ((f - 0.04) / 0.96) * 10.5)
+    readonly property real tintAlpha: isWhiteTint ? (0.04 + 0.72 * f) : (0.10 + 0.64 * f)
 
     readonly property real surfaceDpr: Screen.devicePixelRatio || 1.0
     readonly property size nativeSurfaceSize: Qt.size(
@@ -79,7 +80,8 @@ Item {
             const h = img.height;
             if (w <= 0 || h <= 0) return;
             let sr = 0, sg = 0, sb = 0, count = 0;
-            for (let y = 0; y < h; ++y) {
+            const yStart = Math.max(0, Math.floor(h * 0.35));
+            for (let y = yStart; y < h; ++y) {
                 for (let x = 0; x < w; ++x) {
                     const c = img.pixelColor(x, y);
                     sr += c.r; sg += c.g; sb += c.b;
@@ -90,12 +92,15 @@ Item {
             const r = sr / count;
             const g = sg / count;
             const b = sb / count;
-            const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-            if (luma > 0.78) {
-                autoTintColor = Qt.rgba(0.12 + 0.10 * r, 0.16 + 0.10 * g, 0.22 + 0.10 * b, 1.0);
-                autoDateColor = "#111827";
+            const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            const satR = Math.max(0.0, Math.min(1.0, luma + (r - luma) * 1.25));
+            const satG = Math.max(0.0, Math.min(1.0, luma + (g - luma) * 1.25));
+            const satB = Math.max(0.0, Math.min(1.0, luma + (b - luma) * 1.25));
+            if (luma > 0.68) {
+                autoTintColor = Qt.rgba(0.08 + 0.16 * satR, 0.11 + 0.16 * satG, 0.16 + 0.18 * satB, 1.0);
+                autoDateColor = "#0f172a";
             } else {
-                autoTintColor = Qt.rgba(0.55 + 0.45 * r, 0.55 + 0.45 * g, 0.55 + 0.45 * b, 1.0);
+                autoTintColor = Qt.rgba(0.58 + 0.42 * satR, 0.58 + 0.42 * satG, 0.58 + 0.42 * satB, 1.0);
                 autoDateColor = "#ffffff";
             }
             _autoSampled = true;
@@ -378,7 +383,9 @@ Item {
         property real solidMode: 1.0
         property real fallbackMode: 0.0
         property real fallbackOpacity: 1.0
-        property vector4d tint: Qt.vector4d(0.02, 0.05, 0.10, 1.0)
+        property vector4d tint: glass.isLightInk
+            ? Qt.vector4d(0.02, 0.05, 0.10, 1.0)
+            : Qt.vector4d(0.95, 0.97, 1.0, 1.0)
         property real specStrength: 0.0
         property vector2d uvOffset: Qt.vector2d(0, 0)
         property vector2d uvScale: Qt.vector2d(1, 1)

@@ -314,6 +314,15 @@ PlasmoidItem {
             }
         }
 
+        PanelButton {
+            visible: root.inMenuBar
+            wallpaperTint: root.inMenuBar
+            symbol: Qt.resolvedUrl("symbols/mttkde-control-search.svg")
+            // Spotlight is the product name in every language.
+            label: "Spotlight"
+            onClicked: commands.run("spotlight")
+        }
+
         // Pinned Control Center elements / widgets in the Top Menu Bar (drag outside vertically to remove!).
         Repeater {
             id: topBarItemsRepeater
@@ -355,8 +364,8 @@ PlasmoidItem {
                 Layout.minimumWidth: isMonitor
                     ? Math.max(46, monitorText.implicitWidth + 16)
                     : isBattery
-                        ? Math.max((Plasmoid.configuration.showBatteryPercent !== false) ? 60 : 36, batteryBarGlyph.implicitWidth + 12)
-                        : 30
+                        ? Math.max((Plasmoid.configuration.showBatteryPercent !== false) ? 58 : 34, batteryBarGlyph.implicitWidth + 10)
+                        : Style.panelButtonWidth
                 Layout.preferredWidth: Layout.minimumWidth
                 Layout.maximumWidth: Layout.minimumWidth
                 implicitWidth: Layout.minimumWidth
@@ -372,8 +381,8 @@ PlasmoidItem {
                 Rectangle {
                     anchors.centerIn: parent
                     width: parent.width - 2
-                    height: 22
-                    radius: 6
+                    height: Math.min(parent.height, 24)
+                    radius: Math.min(width, height) / 2
                     color: pinnedWrap.draggingOut
                         ? Qt.rgba(1.0, 0.23, 0.19, 0.40)
                         : (pinnedMouse.pressed || pinnedMouse.containsMouse)
@@ -387,8 +396,8 @@ PlasmoidItem {
                 Kirigami.Icon {
                     visible: !pinnedWrap.isMonitor && !pinnedWrap.isBattery
                     anchors.centerIn: parent
-                    width: 16
-                    height: 16
+                    width: 15.5
+                    height: 15.5
                     source: Style.symbol(root.barSymbolFor(pinnedWrap.modelData))
                     isMask: true
                     color: pinnedWrap.draggingOut
@@ -547,14 +556,6 @@ PlasmoidItem {
             }
         }
 
-        PanelButton {
-            visible: root.inMenuBar
-            wallpaperTint: root.inMenuBar
-            symbol: Qt.resolvedUrl("symbols/mttkde-control-search.svg")
-            // Spotlight is the product name in every language.
-            label: "Spotlight"
-            onClicked: commands.run("spotlight")
-        }
         // User-added custom Control Center icons in the top menu bar (right-click OR drag out to remove).
         Repeater {
             id: customBarRepeater
@@ -715,6 +716,7 @@ PlasmoidItem {
         PanelButton {
             id: controlCenter
             wallpaperTint: Plasmoid.location === PlasmaCore.Types.TopEdge
+            iconSize: 14.5
             symbol: hudController.active
                 ? hudController.panelSymbol
                 : Qt.resolvedUrl("controlcenter.svg")

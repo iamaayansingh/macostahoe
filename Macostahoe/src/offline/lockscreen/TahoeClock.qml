@@ -6,12 +6,13 @@ import org.kde.kirigami as Kirigami
 
 ColumnLayout {
     id: clockRoot
-    spacing: Math.round(2 * uiScale)
+    spacing: Math.round(-4 * uiScale)
 
     property date currentDateTime: new Date()
     property bool ownTimer: false
     property real uiScale: 1.0
     property int timeFontStyle: 0
+    property string timeFormat: "tahoe"
     property color timeColor: "#ffffff"
     property real contentOpacity: 1.0
     property real dateOpacity: contentOpacity
@@ -55,7 +56,7 @@ ColumnLayout {
         opacity: clockRoot.dateOpacity
         style: clockRoot.softwareRendering ? Text.Outline : Text.Normal
         styleColor: clockRoot.softwareRendering ? Kirigami.Theme.backgroundColor : "transparent"
-        font.pixelSize: Math.round(26 * clockRoot.uiScale)
+        font.pixelSize: Math.round(23 * clockRoot.uiScale)
         font.weight: Font.DemiBold
         font.capitalization: Font.Capitalize
         Layout.alignment: Qt.AlignHCenter
@@ -71,13 +72,16 @@ ColumnLayout {
     }
 
     Label {
-        text: Qt.formatDateTime(clockRoot.currentDateTime, "h:mm AP")
+        text: Qt.formatDateTime(
+            clockRoot.currentDateTime,
+            clockRoot.timeFormat === "24h" ? "HH:mm" : (clockRoot.timeFormat === "12h" ? "h:mm AP" : "h:mm")
+        )
         color: clockRoot.timeColor
         opacity: clockRoot.timeOpacity
         style: clockRoot.softwareRendering ? Text.Outline : Text.Normal
         styleColor: clockRoot.softwareRendering ? Kirigami.Theme.backgroundColor : "transparent"
-        font.pixelSize: Math.round(117 * clockRoot.uiScale)
-        font.bold: clockRoot.timeFontStyle === 0 || clockRoot.timeFontStyle === 1
+        font.pixelSize: Math.round(120 * clockRoot.uiScale)
+        font.weight: Font.DemiBold
         Layout.alignment: Qt.AlignHCenter
         font.family: clockRoot.selectedTimeFont
     }

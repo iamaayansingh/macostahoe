@@ -327,10 +327,11 @@ def apply_material(*, blend, finder_opaque, menu_style=None):
         materials["panel"] = dict(panel_passthrough)
         mb_modified = True
     dock_style = menubar_cfg.get("dock_style", "auto")
+    keep_dock_glass = isinstance(menubar_cfg.get("dock_glass"), int) and dock_style == "auto"
     if dock_style == "transparent":
         materials["dock"] = dict(panel_passthrough)
         mb_modified = True
-    elif "control-center" in materials:
+    elif not keep_dock_glass and "control-center" in materials:
         materials["dock"] = _dock_from_control_center(materials["control-center"])
         mb_modified = True
     resolved_menu_style = menu_style if menu_style in MENU_POPUP_MATERIALS else menubar_cfg.get("menu_popup_style", "auto")
@@ -346,7 +347,7 @@ def apply_material(*, blend, finder_opaque, menu_style=None):
                 for profile_map in profiles.values():
                     if isinstance(profile_map, dict):
                         profile_map["menus"] = dict(MENU_POPUP_MATERIALS[resolved_menu_style])
-                        if dock_style != "transparent" and isinstance(profile_map.get("control-center"), dict):
+                        if dock_style != "transparent" and not keep_dock_glass and isinstance(profile_map.get("control-center"), dict):
                             profile_map["dock"] = _dock_from_control_center(profile_map["control-center"])
                         profiles_changed = True
                 if profiles_changed:

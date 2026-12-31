@@ -110,7 +110,7 @@ Item {
                     y: top,
                     width: slot.width + pad * 2,
                     height: bot - top,
-                    radius: slot.isBattery ? 44 : 26,
+                    radius: Math.round(Math.min(slot.width, slot.height) * 0.22),
                     glass: false
                 });
             }
@@ -204,7 +204,7 @@ Item {
                 z: 2
                 anchors.fill: parent
                 anchors.margins: -1
-                radius: slot.isBattery ? 44 : 26
+                radius: Math.round(Math.min(slot.width, slot.height) * 0.22)
                 visible: opacity > 0.01
                 opacity: slot.isDragging ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
@@ -217,14 +217,14 @@ Item {
                 border.color: Qt.rgba(1, 1, 1, 0.52)
             }
 
-            // Batteries (exact 1:1 desktop BatteriesWidget size)
+            // Batteries (fills responsive macOS Tahoe Notification Center grid slot)
             Loader {
                 anchors.fill: parent
                 active: slot.isBattery
                 source: active ? "../../../org.kde.mac-tahoe-liquid-kde.batteries/contents/ui/BatteriesWidget.qml" : ""
                 onLoaded: {
                     item.variant = Qt.binding(() => slot.widgetId.replace("batteries-", ""));
-                    item.anchors.centerIn = item.parent;
+                    item.anchors.fill = item.parent;
                 }
             }
 

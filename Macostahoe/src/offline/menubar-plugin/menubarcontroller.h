@@ -93,6 +93,7 @@ Q_SIGNALS:
     void stateChanged();
 
 private Q_SLOTS:
+    void onWatchedPathChanged(const QString &path);
     void scheduleReload();
     void reloadAll();
     void onControlBackdrop(int pid, const QRect &frame, const QRect &bounds, const QByteArray &rgb, const QString &role);
@@ -124,9 +125,11 @@ private:
     QPointer<QQuickWindow> m_dockWindow;
     QPointer<QQuickItem> m_dockGlassItem;
     bool m_dockHoverActive = false;
+    QRect m_hoverInputRect;
     QRegion m_lastDockBlurRegion;
     bool m_lastDockBlurEnabled = true;
     QRegion m_lastDockInputMask;
+    QString m_lastWatchedStamp;
     int m_desiredPanelThickness = 0;
 
     // Config / observed inputs

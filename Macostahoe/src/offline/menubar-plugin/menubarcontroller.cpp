@@ -47,6 +47,47 @@ QString stateDir()
         + QStringLiteral("/mac-tahoe-liquid-kde");
 }
 
+QString watchedFilesStamp()
+{
+    const QString cfg = configDir();
+    const QString st = stateDir();
+    const QString paths[] = {
+        cfg + QStringLiteral("/mac-tahoe-menubar.json"),
+        cfg + QStringLiteral("/kwinrc"),
+        cfg + QStringLiteral("/kdeglobals"),
+        cfg + QStringLiteral("/plasma-org.kde.plasma.desktop-appletsrc"),
+        st + QStringLiteral("/appearance.json"),
+        st + QStringLiteral("/personalization.json"),
+        st + QStringLiteral("/wallpapers.json"),
+    };
+    QString stamp;
+    for (const QString &p : paths) {
+        const QFileInfo fi(p);
+        stamp += QStringLiteral("|%1:%2").arg(
+            fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1).arg(fi.size());
+    }
+    return stamp;
+}
+
+// Match acrylic-glass/roundedblurshape.h integerRoundedRegion() so KWin hits
+// its O(1) exact-region fast path instead of running 6-pass QPainter curve fitting.
+QRegion integerRoundedDockRegion(const QRect &bounds)
+{
+    const int minDim = qMin(bounds.width(), bounds.height());
+    if (bounds.isEmpty() || minDim < 8) {
+        return bounds.isEmpty() ? QRegion() : QRegion(bounds);
+    }
+    const int radius = qBound(4, 21, minDim / 2);
+    QRegion region(bounds.adjusted(radius, 0, -radius, 0));
+    region += QRegion(bounds.adjusted(0, radius, 0, -radius));
+    for (int x : {bounds.x(), bounds.x() + bounds.width() - 2 * radius}) {
+        for (int y : {bounds.y(), bounds.y() + bounds.height() - 2 * radius}) {
+            region += QRegion(QRect(x, y, 2 * radius, 2 * radius), QRegion::Ellipse);
+        }
+    }
+    return region;
+}
+
 QJsonObject readJsonFile(const QString &path)
 {
     QFile file(path);
@@ -248,8 +289,9 @@ MenuBarController::MenuBarController(QObject *parent)
     if (QFileInfo::exists(kwinrcPath)) {
         m_watcher.addPath(kwinrcPath);
     }
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &MenuBarController::scheduleReload);
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, &MenuBarController::scheduleReload);
+    m_lastWatchedStamp = watchedFilesStamp();
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &MenuBarController::onWatchedPathChanged);
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, &MenuBarController::onWatchedPathChanged);
 
     auto bus = QDBusConnection::sessionBus();
     bus.connect(QStringLiteral("org.kde.KWin"),
@@ -379,11 +421,7 @@ QRegion MenuBarController::mapMaskToItem(QQuickItem *source, QQuickItem *target)
         return QRegion(0, 0, 1, 1);
     }
     const QPoint offset = source->mapToItem(target, QPointF(0.0, 0.0)).toPoint();
-    const QRegion mask = source->property("mask").value<QRegion>();
-    QRegion mapped = mask.isEmpty()
-        ? QRegion(0, 0, sz.width(), sz.height())
-        : (mask & QRegion(0, 0, sz.width(), sz.height()));
-    mapped.translate(offset);
+    const QRegion mapped = integerRoundedDockRegion(QRect(offset, sz));
     return mapped.isEmpty() ? QRegion(0, 0, 1, 1) : mapped;
 }
 
@@ -417,6 +455,9 @@ void MenuBarController::setDockHoverActive(bool active)
         return;
     }
     m_dockHoverActive = active;
+    if (!active) {
+        m_hoverInputRect = QRect();
+    }
     if (m_dockWindow) {
         m_dockWindow->requestUpdate();
     }
@@ -443,10 +484,7 @@ void MenuBarController::syncDockGlassMask()
         return;
     }
 
-    const QRegion itemMask = m_dockGlassItem->property("mask").value<QRegion>();
-    QRegion blurRegion = itemMask.isEmpty()
-        ? QRegion(sceneRect)
-        : (itemMask.translated(sceneRect.topLeft()) & sceneRect);
+    QRegion blurRegion = integerRoundedDockRegion(sceneRect);
     if (blurRegion.isEmpty()) {
         blurRegion = QRegion(sceneRect);
     }
@@ -461,8 +499,16 @@ void MenuBarController::syncDockGlassMask()
 
     QRegion targetInput(sceneRect);
     if (m_dockHoverActive) {
-        targetInput |= QRegion(sceneRect.x() - 16, 0, sceneRect.width() + 32, m_dockWindow->height())
-                           .intersected(bounds);
+        const QRect wantedInput = QRect(sceneRect.x() - 24, 0, sceneRect.width() + 48, m_dockWindow->height())
+                                      .intersected(bounds);
+        if (m_hoverInputRect.isEmpty() || !m_hoverInputRect.contains(wantedInput)) {
+            m_hoverInputRect = m_hoverInputRect.isEmpty()
+                ? wantedInput
+                : m_hoverInputRect.united(wantedInput).intersected(bounds);
+        }
+        targetInput = QRegion(m_hoverInputRect);
+    } else {
+        m_hoverInputRect = QRect();
     }
     if (targetInput != m_lastDockInputMask) {
         m_lastDockInputMask = targetInput;
@@ -592,6 +638,21 @@ void MenuBarController::applyWindowBlur()
         ? QRegion(0, 0, m_panelWindow->width(), m_panelWindow->height())
         : QRegion();
     KWindowEffects::enableBlurBehind(m_panelWindow, m_panelBlurBehind, region);
+}
+
+void MenuBarController::onWatchedPathChanged(const QString &path)
+{
+    Q_UNUSED(path)
+    const QString kwinrcPath = configDir() + QStringLiteral("/kwinrc");
+    if (QFileInfo::exists(kwinrcPath) && !m_watcher.files().contains(kwinrcPath)) {
+        m_watcher.addPath(kwinrcPath);
+    }
+    const QString stamp = watchedFilesStamp();
+    if (stamp == m_lastWatchedStamp) {
+        return;
+    }
+    m_lastWatchedStamp = stamp;
+    scheduleReload();
 }
 
 void MenuBarController::scheduleReload()

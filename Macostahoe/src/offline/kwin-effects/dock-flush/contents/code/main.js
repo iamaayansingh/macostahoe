@@ -32,6 +32,8 @@ let waitId = null;           // no-op animation timing the pointer's rest
 let waitStart = 0;          // when that rest began (ms)
 let pending = null;          // screen key the pointer rests on
 let dockScreen = null;       // screen key the Dock was last on
+let cachedDock = null;
+let cachedScreens = null;
 
 function keyOf(output) {
     const g = output.geometry;
@@ -42,9 +44,18 @@ function isDock(w) {
     return w && w.dock && !w.deleted && w.y > w.screen.geometry.y + w.screen.geometry.height / 2;
 }
 
+function invalidateCache() {
+    cachedDock = null;
+    cachedScreens = null;
+}
+
 function theDock() {
+    if (cachedDock && !cachedDock.deleted && isDock(cachedDock)) {
+        return cachedDock;
+    }
     const docks = effects.stackingOrder.filter(isDock);
-    return docks.length === 1 ? docks[0] : null;
+    cachedDock = docks.length === 1 ? docks[0] : null;
+    return cachedDock;
 }
 
 // Distance that takes the Dock frame fully below its screen's edge.
@@ -126,9 +137,11 @@ function slideIn(d) {
 // Scripted effects get no list of screens: collect them from the windows,
 // since every screen has its menu bar.
 function knownScreens() {
+    if (cachedScreens !== null) return cachedScreens;
     const seen = new Map();
     for (const w of effects.stackingOrder) if (w.screen) seen.set(keyOf(w.screen), w.screen);
-    return Array.from(seen.values());
+    cachedScreens = Array.from(seen.values());
+    return cachedScreens;
 }
 
 function edgeScreen(pos, d) {
@@ -147,6 +160,14 @@ function stopWait() {
 
 function pointerMoved(pos) {
     const d = theDock();
+    if (!d || !d.visible) {
+        if (!leaving && waitId === null && pending === null) return;
+    } else if (!leaving && waitId === null && pending === null) {
+        const ds = d.screen ? d.screen.geometry : null;
+        if (ds && pos.x >= ds.x && pos.x < ds.x + ds.width && pos.y >= ds.y && pos.y < ds.y + ds.height) {
+            return;
+        }
+    }
     // Even an opacity animation from 1 to 1 makes KWin paint a hidden
     // window. Only time a departure while there is a visible Dock to slide.
     // The KWin script times the actual panel move independently.
@@ -200,6 +221,7 @@ function watch(w) {
 // Plasma does not move the Dock window to the new screen: it closes it and
 // opens a new one there, so the slide up starts from the new window.
 effects.windowAdded.connect(function (w) {
+    invalidateCache();
     watch(w);
     if (isDock(w)) {
         const key = keyOf(w.screen);
@@ -210,6 +232,7 @@ effects.windowAdded.connect(function (w) {
     refresh();
 });
 effects.windowClosed.connect(function (w) {
+    invalidateCache();
     stopFlush(w);
     if (leaving && leaving.dock === w) leaving = null;
     refresh();

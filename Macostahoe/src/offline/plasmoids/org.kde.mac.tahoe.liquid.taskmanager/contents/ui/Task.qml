@@ -147,7 +147,7 @@ PlasmaCore.ToolTipArea {
     readonly property real dockHorizontalShift: dockWaveEligible
         ? tasksRoot.dockHorizontalShiftForIndex(index) : 0.0
     readonly property int dockZ: dockWaveEligible
-        ? Math.round((dockScale - 1.0) * 100.0) : (dockMagnified ? 10 : 0)
+        ? Math.round(dockWaveFactor * 8.0) : (dockMagnified ? 10 : 0)
 
     // Transform the complete delegate so badges, audio/mute controls, progress,
     // and group indicators stay attached to the icon during magnification.
@@ -805,11 +805,11 @@ PlasmaCore.ToolTipArea {
         anchors.verticalCenter: task.tasksRoot.vertical ? parent.verticalCenter : undefined
         anchors.left: task.tasksRoot.vertical ? parent.left : undefined
         anchors.leftMargin: task.tasksRoot.vertical ? Math.max(1, Math.round(parent.width * 0.03)) : 0
-        width: Math.max(4, Math.round(Math.min(parent.width, parent.height) * 0.075))
+        width: Math.max(4, Math.round(Math.min(parent.width, parent.height) * 0.062))
         height: width
         radius: width / 2
-        color: "#f5f5f7"
-        opacity: 0.92
+        color: "#ffffff"
+        opacity: 0.88
     }
 
     PlasmaComponents3.Label {

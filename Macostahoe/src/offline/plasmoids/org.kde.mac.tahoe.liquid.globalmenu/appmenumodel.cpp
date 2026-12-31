@@ -630,6 +630,11 @@ QList<QAction *> AppMenuModel::presentationActions() const
     auto *view = m_viewMenu->menuAction();
     if (auto *native = applicationView()) {
         actions.replace(actions.indexOf(native), view);
+    } else if (m_menu == m_finderMenu.get()) {
+        const auto goIt = std::find_if(actions.begin(), actions.end(), [](QAction *action) {
+            return action->objectName() == QStringLiteral("go");
+        });
+        actions.insert(goIt, view);
     } else {
         const auto window = std::find_if(actions.begin(), actions.end(), [](QAction *action) {
             return action->property("tahoeWindowMenu").toBool();
@@ -782,6 +787,19 @@ void AppMenuModel::ensureFinderMenu()
     connect(window, &QAction::triggered, this, [destination, folder] {
         openFinderLocation(destination(), folder(QStandardPaths::HomeLocation), true);
     });
+    auto *edit = addPopupMenu(m_finderMenu.get(), i18n("&Edit"));
+    edit->menuAction()->setObjectName(QStringLiteral("edit"));
+    for (const auto &[label, key] : {
+        std::pair{i18n("&Undo"), QKeySequence::Undo},
+        std::pair{i18n("Cu&t"), QKeySequence::Cut},
+        std::pair{i18n("&Copy"), QKeySequence::Copy},
+        std::pair{i18n("&Paste"), QKeySequence::Paste},
+        std::pair{i18n("Select &All"), QKeySequence::SelectAll},
+    }) {
+        auto *a = edit->addAction(label);
+        a->setShortcut(QKeySequence(key));
+        a->setEnabled(false);
+    }
     auto *go = addPopupMenu(m_finderMenu.get(), i18n("&Go"));
     go->menuAction()->setObjectName(QStringLiteral("go"));
     const QList<std::pair<QString, QUrl>> places = {
@@ -795,6 +813,12 @@ void AppMenuModel::ensureFinderMenu()
     };
     for (const auto &[label, url] : places) {
         connect(go->addAction(label), &QAction::triggered, this, [destination, url] { openFinderLocation(destination(), url); });
+    }
+    auto *winMenu = addPopupMenu(m_finderMenu.get(), i18n("Window"));
+    winMenu->setProperty("tahoeWindowMenu", true);
+    winMenu->menuAction()->setProperty("tahoeWindowMenu", true);
+    for (const QString &wlabel : {i18n("Minimize"), i18n("Zoom"), i18n("Bring All to Front")}) {
+        winMenu->addAction(wlabel)->setEnabled(false);
     }
 }
 

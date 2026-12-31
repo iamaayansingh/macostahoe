@@ -769,12 +769,24 @@ def _apply_post_update(apply_targets: list[str], latest: str) -> None:
             for pkg in src_plasmoids.iterdir():
                 if pkg.is_dir() and pkg.name.startswith("org.kde.mac-tahoe-liquid-kde.") and (pkg / "metadata.json").is_file():
                     shutil.copytree(pkg, dst_plasmoids / pkg.name, dirs_exist_ok=True)
+            tm_src = src_plasmoids / "org.kde.mac.tahoe.liquid.taskmanager"
+            tm_dst = dst_plasmoids / "org.kde.mac.tahoe.liquid.taskmanager"
+            if (tm_src / "contents").is_dir() and (tm_src / "metadata.json").is_file():
+                shutil.copytree(tm_src / "contents", tm_dst / "contents", dirs_exist_ok=True)
+                shutil.copy2(tm_src / "metadata.json", tm_dst / "metadata.json")
 
     if "lockscreen" in targets:
-        lock_src = OFFLINE_DIR / "lockscreen/LockScreenUi.qml"
-        lock_dst = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml"
-        if lock_src.is_file() and lock_dst.parent.is_dir():
-            shutil.copy2(lock_src, lock_dst)
+        lock_src_dir = OFFLINE_DIR / "lockscreen"
+        lock_dst_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "plasma/shells/org.kde.plasma.desktop/contents/lockscreen"
+        if lock_src_dir.is_dir() and lock_dst_dir.parent.is_dir():
+            lock_dst_dir.mkdir(parents=True, exist_ok=True)
+            for item in lock_src_dir.rglob("*"):
+                if not item.is_file() or item.name == "README.md" or item.name.endswith(".bak"):
+                    continue
+                target = lock_dst_dir / item.relative_to(lock_src_dir)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, target)
+                target.chmod(0o644)
 
 
 def _update_published_checkout(argv: list[str], prog: str, *, update_only: bool = False) -> int:

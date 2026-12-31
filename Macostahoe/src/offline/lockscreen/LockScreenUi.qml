@@ -24,7 +24,16 @@ Item {
 
     readonly property bool softwareRendering: GraphicsInfo.api === GraphicsInfo.Software
     readonly property real uiScale: Math.max(0.4, (height > 0 ? height : 864) / 1080.0)
-    readonly property int sizeAvatar: Math.round(80 * uiScale)
+    readonly property int sizeAvatar: Math.round(66 * uiScale)
+    property bool awaitingSecret: false
+    property bool pendingSubmit: false
+    property string _submittedPassword: ""
+
+    function focusPasswordBox() {
+        if (mainStack.currentItem && mainStack.currentItem.mainPasswordBox) {
+            mainStack.currentItem.mainPasswordBox.forceActiveFocus();
+        }
+    }
 
     function handleMessage(msg) {
         if (!msg) {
@@ -53,6 +62,9 @@ Item {
             if (kind != 0) {
                 return;
             }
+            lockScreenUi.awaitingSecret = false;
+            lockScreenUi.pendingSubmit = false;
+            submitFallbackTimer.stop();
             const msg = i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:status", "Unlocking failed");
             lockScreenUi.handleMessage(msg);
             graceLockTimer.restart();
@@ -61,6 +73,9 @@ Item {
         }
 
         function onSucceeded() {
+            lockScreenUi.awaitingSecret = false;
+            lockScreenUi.pendingSubmit = false;
+            submitFallbackTimer.stop();
             if (authenticator.hadPrompt) {
                 Qt.quit();
             } else {
@@ -87,9 +102,18 @@ Item {
         }
 
         function onPromptForSecretChanged(msg) {
+            lockScreenUi.awaitingSecret = true;
+            submitFallbackTimer.stop();
             if (mainStack.currentItem && mainStack.currentItem.mainPasswordBox) {
                 mainStack.currentItem.showPassword = false;
-                mainStack.currentItem.mainPasswordBox.forceActiveFocus();
+                if (lockScreenUi.pendingSubmit && !graceLockTimer.running) {
+                    lockScreenUi.pendingSubmit = false;
+                    lockScreenUi.awaitingSecret = false;
+                    lockScreenUi._submittedPassword = mainStack.currentItem.mainPasswordBox.text;
+                    authenticator.respond(lockScreenUi._submittedPassword);
+                } else {
+                    mainStack.currentItem.mainPasswordBox.forceActiveFocus();
+                }
             }
         }
     }
@@ -117,10 +141,19 @@ Item {
                 if (lockScreenUi.Window.window) {
                     lockScreenUi.Window.window.requestActivate();
                 }
-                authenticator.startAuthenticating();
-                if (mainStack.currentItem && mainStack.currentItem.mainPasswordBox) {
-                    mainStack.currentItem.mainPasswordBox.forceActiveFocus();
+                if (!graceLockTimer.running) {
+                    authenticator.startAuthenticating();
                 }
+                Qt.callLater(lockScreenUi.focusPasswordBox);
+            }
+        }
+    }
+
+    Connections {
+        target: lockScreenUi.Window.window
+        function onActiveChanged() {
+            if (lockScreenUi.Window.window && lockScreenUi.Window.window.active) {
+                Qt.callLater(lockScreenUi.focusPasswordBox);
             }
         }
     }
@@ -135,7 +168,7 @@ Item {
         anchors.fill: parent
 
         property point passwordPillPos: Qt.point(
-            Math.round((lockScreenRoot.width - Math.round(250 * lockScreenUi.uiScale)) / 2),
+            Math.round((lockScreenRoot.width - Math.round(212 * lockScreenUi.uiScale)) / 2),
             Math.max(0, lockScreenRoot.height - Math.round(102 * lockScreenUi.uiScale))
         )
 
@@ -155,6 +188,29 @@ Item {
             root.clearPassword();
             event.accepted = false;
         }
+        Keys.onReturnPressed: event => {
+            if (mainStack.currentItem && mainStack.currentItem.startLogin) {
+                mainStack.currentItem.startLogin();
+                event.accepted = true;
+            }
+        }
+        Keys.onEnterPressed: event => {
+            if (mainStack.currentItem && mainStack.currentItem.startLogin) {
+                mainStack.currentItem.startLogin();
+                event.accepted = true;
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            z: -1
+            onPressed: {
+                if (lockScreenUi.Window.window) {
+                    lockScreenUi.Window.window.requestActivate();
+                }
+                lockScreenUi.focusPasswordBox();
+            }
+        }
 
         Timer {
             id: notificationRemoveTimer
@@ -163,14 +219,30 @@ Item {
         }
 
         Timer {
+            id: submitFallbackTimer
+            interval: 400
+            onTriggered: {
+                if (lockScreenUi.pendingSubmit && !graceLockTimer.running && mainStack.currentItem && mainStack.currentItem.mainPasswordBox) {
+                    lockScreenUi.pendingSubmit = false;
+                    lockScreenUi.awaitingSecret = false;
+                    lockScreenUi._submittedPassword = mainStack.currentItem.mainPasswordBox.text;
+                    authenticator.respond(lockScreenUi._submittedPassword);
+                }
+            }
+        }
+
+        Timer {
             id: graceLockTimer
             interval: 3000
             onTriggered: {
-                root.clearPassword();
-                authenticator.startAuthenticating();
-                if (mainStack.currentItem && mainStack.currentItem.mainPasswordBox) {
-                    mainStack.currentItem.mainPasswordBox.forceActiveFocus();
+                if (!lockScreenUi.pendingSubmit && mainStack.currentItem && mainStack.currentItem.mainPasswordBox
+                        && mainStack.currentItem.mainPasswordBox.text === lockScreenUi._submittedPassword) {
+                    root.clearPassword();
                 }
+                lockScreenUi._submittedPassword = "";
+                lockScreenUi.awaitingSecret = false;
+                authenticator.startAuthenticating();
+                lockScreenUi.focusPasswordBox();
             }
         }
 
@@ -186,21 +258,25 @@ Item {
         Component.onCompleted: {
             launchAnimation.start();
             authenticator.startAuthenticating();
-            Qt.callLater(updatePasswordPillPos);
+            Qt.callLater(lockScreenRoot.updatePasswordPillPos);
+            Qt.callLater(lockScreenUi.focusPasswordBox);
         }
 
         readonly property string clockColorRaw: (config.timeColor !== undefined && config.timeColor !== "") ? String(config.timeColor).trim() : "auto"
         readonly property bool isAutoClockColor: clockColorRaw.toLowerCase() === "auto"
         readonly property string clockColorHex: isAutoClockColor ? String(clockGlass.autoDateColor) : clockColorRaw
         readonly property bool isDefaultWhiteClock: clockColorHex.toLowerCase() === "#ffffff"
-        readonly property int clockFrostPct: config.timeFrost !== undefined ? config.timeFrost : 15
+        readonly property int clockFrostPct: config.timeFrost !== undefined ? config.timeFrost : 14
         readonly property real clockFrostRatio: Math.max(0.0, Math.min(1.0, clockFrostPct / 100.0))
+        readonly property string clockFormatMode: (config.timeFormat !== undefined && config.timeFormat !== "") ? String(config.timeFormat).trim() : "tahoe"
+        readonly property int pillFrostPct: config.pillFrost !== undefined ? config.pillFrost : 35
+        readonly property real pillFrostRatio: Math.max(0.0, Math.min(1.0, pillFrostPct / 100.0))
 
         // Apple Tahoe blurred pill backdrop behind the password field
         FastBlur {
             anchors.fill: parent
             source: wallpaper
-            radius: Math.round(32 * lockScreenUi.uiScale)
+            radius: Math.round((8 + 28 * lockScreenRoot.pillFrostRatio) * lockScreenUi.uiScale)
             visible: !lockScreenUi.softwareRendering && wallpaper !== null && wallpaper !== undefined && mainStack.currentItem && mainStack.currentItem.isLoginBlock === true
             layer.enabled: true
             layer.effect: OpacityMask {
@@ -216,10 +292,10 @@ Item {
             Rectangle {
                 x: lockScreenRoot.passwordPillPos.x
                 y: lockScreenRoot.passwordPillPos.y
-                width: Math.round(250 * lockScreenUi.uiScale)
+                width: Math.round(212 * lockScreenUi.uiScale)
                 height: Math.round(32 * lockScreenUi.uiScale)
                 color: "#000000"
-                radius: Math.round(15 * lockScreenUi.uiScale)
+                radius: Math.round(16 * lockScreenUi.uiScale)
             }
         }
 
@@ -231,7 +307,7 @@ Item {
 
             Item {
                 id: clockBox
-                height: Math.round(300 * lockScreenUi.uiScale)
+                height: Math.round(255 * lockScreenUi.uiScale)
                 width: Math.min(parent.width, Math.max(clock.implicitWidth + Math.round(120 * lockScreenUi.uiScale), Math.round(420 * lockScreenUi.uiScale)))
                 anchors.horizontalCenter: parent.horizontalCenter
                 property date sharedDateTime: new Date()
@@ -256,6 +332,7 @@ Item {
                         currentDateTime: clockBox.sharedDateTime
                         uiScale: lockScreenUi.uiScale
                         timeFontStyle: config.timeFontStyle !== undefined ? config.timeFontStyle : 0
+                        timeFormat: lockScreenRoot.clockFormatMode
                         timeColor: "#ffffff"
                         contentOpacity: 1.0
                         dateOpacity: 0.0
@@ -282,6 +359,7 @@ Item {
                     currentDateTime: clockBox.sharedDateTime
                     uiScale: lockScreenUi.uiScale
                     timeFontStyle: config.timeFontStyle !== undefined ? config.timeFontStyle : 0
+                    timeFormat: lockScreenRoot.clockFormatMode
                     timeColor: lockScreenRoot.clockColorHex
                     dateOpacity: clockGlass.visible
                         ? (0.88 + 0.12 * lockScreenRoot.clockFrostRatio)
@@ -388,7 +466,7 @@ Item {
             Item {
                 width: Math.round(22 * lockScreenUi.uiScale)
                 height: Math.round(22 * lockScreenUi.uiScale)
-                visible: sessionManagement.canHibernate
+                visible: false
 
                 Image {
                     anchors.fill: parent
@@ -457,7 +535,7 @@ Item {
 
             onYChanged: Qt.callLater(lockScreenRoot.updatePasswordPillPos)
 
-            initialItem: Item {
+            initialItem: FocusScope {
                 id: mainBlock
 
                 readonly property bool isLoginBlock: true
@@ -470,7 +548,22 @@ Item {
 
                 function startLogin() {
                     const pwd = passwordBox.text;
-                    authenticator.respond(pwd);
+                    if (graceLockTimer.running) {
+                        lockScreenUi.pendingSubmit = true;
+                        passwordBox.forceActiveFocus();
+                        return;
+                    }
+                    if (lockScreenUi.awaitingSecret) {
+                        lockScreenUi.awaitingSecret = false;
+                        lockScreenUi.pendingSubmit = false;
+                        submitFallbackTimer.stop();
+                        lockScreenUi._submittedPassword = pwd;
+                        authenticator.respond(pwd);
+                    } else {
+                        lockScreenUi.pendingSubmit = true;
+                        authenticator.startAuthenticating();
+                        submitFallbackTimer.restart();
+                    }
                     passwordBox.forceActiveFocus();
                 }
 
@@ -485,8 +578,8 @@ Item {
 
                 Item {
                     id: baseOfUserDialog
-                    width: Math.round(250 * lockScreenUi.uiScale)
-                    height: lockScreenUi.sizeAvatar + Math.round(20 * lockScreenUi.uiScale) + usernametext.implicitHeight + Math.round(13 * lockScreenUi.uiScale) + passwordBox.height + greetingLabel.height * 2
+                    width: Math.round(212 * lockScreenUi.uiScale)
+                    height: lockScreenUi.sizeAvatar + Math.round(10 * lockScreenUi.uiScale) + usernametext.implicitHeight + Math.round(11 * lockScreenUi.uiScale) + passwordBox.height + greetingLabel.height * 2
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: Math.round(40 * lockScreenUi.uiScale)
@@ -534,15 +627,23 @@ Item {
                                 }
                             }
                         }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.28)
+                        }
                     }
 
                     Text {
                         id: usernametext
                         anchors.top: avaContainer.bottom
-                        anchors.topMargin: Math.round(20 * lockScreenUi.uiScale)
+                        anchors.topMargin: Math.round(10 * lockScreenUi.uiScale)
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: kscreenlocker_userName
-                        font.pixelSize: Math.round(20 * lockScreenUi.uiScale)
+                        font.pixelSize: Math.round(17 * lockScreenUi.uiScale)
                         font.family: fontbold.name
                         font.capitalization: Font.Capitalize
                         font.weight: Font.DemiBold
@@ -559,9 +660,9 @@ Item {
 
                     Text {
                         id: placeholderMetrics
-                        text: i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:placeholder in text field", "Password")
+                        text: i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:placeholder in text field", "Enter Password")
                         font.pixelSize: Math.round(12 * lockScreenUi.uiScale)
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         visible: false
                     }
 
@@ -570,7 +671,7 @@ Item {
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: greetingLabel.height * 2
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.round(250 * lockScreenUi.uiScale)
+                        width: Math.round(212 * lockScreenUi.uiScale)
                         height: Math.round(32 * lockScreenUi.uiScale)
 
                         text: PasswordSync.password
@@ -581,13 +682,13 @@ Item {
                         enabled: !authenticator.graceLocked
                         cursorVisible: visible
                         font.pixelSize: Math.round(12 * lockScreenUi.uiScale)
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         horizontalAlignment: text.length === 0 ? TextInput.AlignLeft : TextInput.AlignHCenter
                         verticalAlignment: TextInput.AlignVCenter
                         topPadding: 0
                         bottomPadding: 0
-                        leftPadding: text.length === 0 ? Math.max(Math.round(16 * lockScreenUi.uiScale), (Math.round(250 * lockScreenUi.uiScale) - placeholderMetrics.implicitWidth) / 2) : Math.round(34 * lockScreenUi.uiScale)
-                        rightPadding: Math.round(34 * lockScreenUi.uiScale)
+                        leftPadding: text.length === 0 ? Math.max(Math.round(14 * lockScreenUi.uiScale), (Math.round(212 * lockScreenUi.uiScale) - placeholderMetrics.implicitWidth) / 2) : Math.round(32 * lockScreenUi.uiScale)
+                        rightPadding: Math.round(32 * lockScreenUi.uiScale)
 
                         onXChanged: Qt.callLater(lockScreenRoot.updatePasswordPillPos)
                         onYChanged: Qt.callLater(lockScreenRoot.updatePasswordPillPos)
@@ -597,10 +698,10 @@ Item {
                             x: passwordBox.leftPadding
                             anchors.verticalCenter: parent.verticalCenter
                             text: placeholderMetrics.text
-                            color: "#66FFFFFF"
+                            color: "#99FFFFFF"
                             font.family: passwordBox.font.family
                             font.pixelSize: passwordBox.font.pixelSize
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Medium
                             visible: passwordBox.text.length === 0
                         }
 
@@ -623,11 +724,40 @@ Item {
                         }
 
                         background: Rectangle {
-                            implicitWidth: Math.round(250 * lockScreenUi.uiScale)
+                            implicitWidth: Math.round(212 * lockScreenUi.uiScale)
                             implicitHeight: Math.round(32 * lockScreenUi.uiScale)
-                            color: "#ffffff"
-                            opacity: 0.2
-                            radius: Math.round(15 * lockScreenUi.uiScale)
+                            color: Qt.rgba(1, 1, 1, 0.10 + 0.18 * lockScreenRoot.pillFrostRatio)
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.28 + 0.14 * lockScreenRoot.pillFrostRatio)
+                            radius: Math.round(16 * lockScreenUi.uiScale)
+                        }
+
+                        Rectangle {
+                            id: submitPillBtn
+                            visible: passwordBox.text.length > 0 && !capsLockState.locked
+                            width: Math.round(22 * lockScreenUi.uiScale)
+                            height: width
+                            radius: width / 2
+                            anchors.right: parent.right
+                            anchors.rightMargin: Math.round(5 * lockScreenUi.uiScale)
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: submitPillMouse.pressed ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(1, 1, 1, 0.28)
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.36)
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "→"
+                                color: "#ffffff"
+                                font.pixelSize: Math.round(12 * lockScreenUi.uiScale)
+                                font.weight: Font.DemiBold
+                            }
+                            MouseArea {
+                                id: submitPillMouse
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: mainBlock.startLogin()
+                            }
                         }
 
                         Image {
@@ -666,7 +796,7 @@ Item {
                             if (parts.length > 0) {
                                 return parts.join(" • ");
                             }
-                            return qsTr("Enter your password");
+                            return "";
                         }
                         color: root.notification ? "#ffd6d6" : "#ffffff"
                         font.pixelSize: Math.round(10 * lockScreenUi.uiScale)

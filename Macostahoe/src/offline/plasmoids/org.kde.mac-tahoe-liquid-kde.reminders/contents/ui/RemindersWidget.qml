@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as Support
 import "../../../org.kde.mac-tahoe-liquid-kde.batteries/contents/ui/components" as GlassComponents
@@ -14,12 +15,10 @@ import "../../../org.kde.mac-tahoe-liquid-kde.batteries/contents/ui/components" 
 Item {
     id: widget
 
-    readonly property int fixedW: 364
-    readonly property int fixedH: 162
-    readonly property real cardRadius: 36
+    readonly property int fixedW: 352
+    readonly property int fixedH: 168
+    readonly property real cardRadius: Math.round(Math.min(width > 0 ? width : fixedW, height > 0 ? height : fixedH) * 0.22)
 
-    width: fixedW
-    height: fixedH
     implicitWidth: fixedW
     implicitHeight: fixedH
 
@@ -97,10 +96,13 @@ Item {
         }
     }
 
+    readonly property bool activeVisible: widget.visible && (!widget.Window.window || widget.Window.window.visible)
+    onActiveVisibleChanged: if (activeVisible) widget.refreshReminders()
+
     Timer {
-        interval: 1200
+        interval: 2500
         repeat: true
-        running: true
+        running: widget.activeVisible
         triggeredOnStart: true
         onTriggered: widget.refreshReminders()
     }
@@ -253,6 +255,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             spacing: 7
+            readonly property real rowH: Math.max(24, Math.floor((rightCol.height - 21) / 4))
 
             Repeater {
                 model: widget.items
@@ -260,7 +263,7 @@ Item {
                     required property var modelData
                     readonly property bool isDone: Boolean(modelData && modelData.completed)
                     width: tasksColumn.width
-                    height: 26
+                    height: tasksColumn.rowH
 
                     // Dedicated radio checkbox hitbox: tick/untick without opening Reminders app
                     Item {

@@ -66,12 +66,33 @@ QtObject {
         : Math.max(8, Math.round((dockVisualHeight > 0 ? dockVisualHeight : 68) * 0.14))
     readonly property real baseSidePadding: customWidthPadding >= 0 ? customWidthPadding : defaultSidePadding
 
+    property int boundsRevision: 0
+    readonly property var cachedWaveBaseBounds: {
+        const _rev = boundsRevision + allocatedCellSize + dockVisualHeight + baseSidePadding
+            + (waveWindow ? waveWindow.width : 0) + leftEdgeApplets.length + rightEdgeApplets.length;
+        return _rev >= 0 && waveWindow ? baseBounds(waveWindow) : [0, 0];
+    }
+    readonly property var cachedWaveContentBounds: {
+        const _rev = boundsRevision + allocatedCellSize + dockVisualHeight + baseSidePadding
+            + (waveWindow ? waveWindow.width : 0) + leftEdgeApplets.length + rightEdgeApplets.length;
+        return _rev >= 0 && waveWindow ? contentBoundsIn(null, waveWindow) : [NaN, NaN];
+    }
+    readonly property var cachedWavePillBounds: {
+        if (!waveWindow)
+            return [0, 0];
+        const c = cachedWaveContentBounds;
+        if (!isNaN(c[0]) && !isNaN(c[1]) && c[1] > c[0])
+            return [c[0] - baseSidePadding - waveExpandLeft, c[1] + baseSidePadding + waveExpandRight];
+        const b = cachedWaveBaseBounds;
+        return [b[0] + glassTrimLeft, b[1] - glassTrimRight];
+    }
+
     readonly property real targetExpandLeft: {
         if (!hoverExpandEnabled || !waveWindow || waveProgress <= 0.001 || wavePeakExtraScale <= 0.01)
             return 0.0;
         const _tick = wavePointerX + waveProgress;
         const cellW = Math.max(20, effectiveCellWidth);
-        const bounds = baseBounds(waveWindow);
+        const bounds = cachedWaveBaseBounds;
         const leftRestEdge = bounds[0] + baseSidePadding + maxExpandSide;
         const cxL = leftRestEdge + 0.5 * cellW;
         const fL = waveFactorAt(waveWindow, cxL);
@@ -85,7 +106,7 @@ QtObject {
             return 0.0;
         const _tick = wavePointerX + waveProgress;
         const cellW = Math.max(20, effectiveCellWidth);
-        const bounds = baseBounds(waveWindow);
+        const bounds = cachedWaveBaseBounds;
         const rightRestEdge = bounds[1] - baseSidePadding - maxExpandSide;
         const cxR = rightRestEdge - 0.5 * cellW;
         const fR = waveFactorAt(waveWindow, cxR);
@@ -103,9 +124,9 @@ QtObject {
     Behavior on wavePointerX {
         id: wavePointerBehavior
         enabled: root.waveHovered && root.wavePointerX >= 0 && wavePointerBehavior.targetValue >= 0
-        NumberAnimation {
-            duration: 55
-            easing.type: Easing.OutCubic
+        SmoothedAnimation {
+            velocity: 2800
+            maximumEasingTime: 65
         }
     }
 
@@ -136,8 +157,11 @@ QtObject {
             return;
         if (cellWidth > 20)
             waveCellWidth = cellWidth;
+        const startingHover = !waveHovered || waveWindow !== win;
         if (waveWindow !== win)
             waveWindow = win;
+        if (startingHover)
+            boundsRevision += 1;
         wavePointerX = sceneX;
         waveHovered = true;
         waveProgress = 1.0;
@@ -174,12 +198,14 @@ QtObject {
         let rightX = win ? (win.width || 0) : 0;
         for (const a of leftEdgeApplets) {
             if (a && a.Window && a.Window.window === win && a.width > 0) {
+                const _dep = a.x + a.width;
                 leftX = Math.max(0, a.mapToItem(null, 0, 0).x);
                 break;
             }
         }
         for (const a of rightEdgeApplets) {
             if (a && a.Window && a.Window.window === win && a.width > 0) {
+                const _dep = a.x + a.width;
                 const rx = a.mapToItem(null, a.width, 0).x;
                 if (rx > leftX)
                     rightX = Math.min(rightX > 0 ? rightX : rx, rx);
@@ -195,6 +221,7 @@ QtObject {
         let restRight = NaN;
         for (const a of leftEdgeApplets) {
             if (a && a.Window && a.Window.window === targetWin && a.width > 0) {
+                const _dep = a.x + a.width;
                 const pad = typeof a.leftSidePad === "number" ? a.leftSidePad : leftEdgeExtra(a);
                 restLeft = a.mapToItem(targetItem, pad, 0).x;
                 break;
@@ -202,6 +229,7 @@ QtObject {
         }
         for (const a of rightEdgeApplets) {
             if (a && a.Window && a.Window.window === targetWin && a.width > 0) {
+                const _dep = a.x + a.width;
                 const pad = typeof a.rightSidePad === "number" ? a.rightSidePad : rightEdgeExtra(a);
                 restRight = a.mapToItem(targetItem, a.width - pad, 0).x;
                 break;
@@ -211,6 +239,8 @@ QtObject {
     }
 
     function pillBounds(win) {
+        if (win && win === waveWindow && (waveHovered || waveProgress > 0.001))
+            return cachedWavePillBounds;
         const c = contentBoundsIn(null, win);
         if (!isNaN(c[0]) && !isNaN(c[1]) && c[1] > c[0])
             return [c[0] - baseSidePadding - waveExpandLeft, c[1] + baseSidePadding + waveExpandRight];
@@ -382,20 +412,24 @@ QtObject {
             const pref = preferredCellSize(thickness);
             const screenLen = vertical ? dockScreenH : dockScreenW;
             const spacingTotal = manager.taskManager ? Math.max(0, manager.count - 1) * manager.spacing : 0;
-            const estCell = Math.min(pref, Math.max(24, (screenLen - 160) / count));
-            const maxExpand = (!vertical && hoverExpandEnabled && wavePeakExtraScale > 0.01)
-                ? Math.round(((1.6 * (wavePeakExtraScale * estCell + hoverGapBoost)) + 16) / 2) * 2
-                : 0;
-            const edgeReserve = !vertical ? (maxExpand * 2 + baseSidePadding * 2) : 0;
-            const separatorReserve = !vertical ? Math.round(pref * 0.55) : 0;
-            const chromeReserve = vertical ? 64 : 110;
-            const available = Math.max(
-                count * Kirigami.Units.iconSizes.small,
-                screenLen - spacingTotal - edgeReserve - separatorReserve - chromeReserve);
-
-            const size = Math.max(
-                Math.min(thickness, Kirigami.Units.iconSizes.small),
-                Math.min(pref, Math.floor(available / count)));
+            const minCell = Math.min(thickness, Kirigami.Units.iconSizes.small);
+            // Match Panel.qml's floating side reserve (72px * 2 = 144px) plus inter-applet spacing.
+            const chromeReserve = vertical ? 64 : 164;
+            let size = pref;
+            for (let pass = 0; pass < 3; ++pass) {
+                const maxExpand = (!vertical && hoverExpandEnabled && wavePeakExtraScale > 0.01)
+                    ? Math.round(((1.6 * (wavePeakExtraScale * Math.max(24, size) + hoverGapBoost)) + 16) / 2) * 2
+                    : 0;
+                const edgeReserve = !vertical ? (maxExpand * 2 + baseSidePadding * 2) : 0;
+                const separatorReserve = !vertical ? Math.round(size * 0.5) : 0;
+                const available = Math.max(
+                    count * Kirigami.Units.iconSizes.small,
+                    screenLen - spacingTotal - edgeReserve - separatorReserve - chromeReserve);
+                const nextSize = Math.max(minCell, Math.min(pref, Math.floor(available / count)));
+                if (nextSize === size)
+                    break;
+                size = nextSize;
+            }
             allocatedCellSize = size;
             for (const cell of members) {
                 if (Math.abs(cell.size - size) > 0.1) cell.size = size;
@@ -406,5 +440,6 @@ QtObject {
             leftEdgeApplets = nextLeft;
         if (!arraysEqual(rightEdgeApplets, nextRight))
             rightEdgeApplets = nextRight;
+        boundsRevision += 1;
     }
 }

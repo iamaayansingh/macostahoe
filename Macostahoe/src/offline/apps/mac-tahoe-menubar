@@ -21,6 +21,7 @@ DEFAULT_CONFIG = {
     "menubar_foreground": "auto",
     "menu_popup_style": "auto",
     "dock_style": "auto",
+    "dock_glass": 100,
     "dock_height": 0,
     "dock_icon_size": 0,
     "dock_spacing": -1,
@@ -41,9 +42,10 @@ def load_config() -> dict:
                             "liquid_glass_tinted", "dock_hover_expand"):
                     if isinstance(loaded.get(key), bool):
                         data[key] = loaded[key]
-                for key in ("dock_height", "dock_icon_size", "dock_spacing", "dock_hover_gap", "dock_width_padding", "dock_magnification"):
+                for key in ("dock_glass", "dock_height", "dock_icon_size", "dock_spacing", "dock_hover_gap", "dock_width_padding", "dock_magnification"):
                     if isinstance(loaded.get(key), int):
                         data[key] = loaded[key]
+                data["dock_glass"] = max(0, min(100, int(data["dock_glass"])))
                 if loaded.get("menubar_foreground") in ("auto", "white", "black"):
                     data["menubar_foreground"] = loaded["menubar_foreground"]
                 if loaded.get("menu_popup_style") in ("auto", "white", "black"):
@@ -70,6 +72,120 @@ def save_config(data: dict) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def dock_glass_material(level: int) -> dict:
+    """Interpolate Dock optics between light-bending clear liquid (0) and frosted (100)."""
+    level = max(0, min(100, int(level)))
+    t = level / 100.0
+    liquid = {
+        "BlurStrength": 0.71,
+        "SurfaceBlur": 0,
+        "HighlightStrength": 0.12,
+        "HighlightWidth": 3.26,
+        "SurfaceTransparencyLight": 97.19,
+        "SurfaceTransparencyDark": 99.69,
+    }
+    frosted = {
+        "BlurStrength": 4.5,
+        "SurfaceBlur": 1,
+        "HighlightStrength": 0.28,
+        "HighlightWidth": 1.25,
+        "SurfaceTransparencyLight": 76.0,
+        "SurfaceTransparencyDark": 80.0,
+    }
+    if level == 0:
+        blur_strength = liquid["BlurStrength"]
+        surface_blur = 0
+    else:
+        # KWin's Kawase lookup clamps BlurStrength < 1.0 flat, so ramp 1.0 -> 4.5 above 0.
+        blur_strength = round(1.0 + (frosted["BlurStrength"] - 1.0) * ((level - 1) / 99.0), 2)
+        surface_blur = 1
+    return {
+        "BlurDecorations": True,
+        "BlurStrength": blur_strength,
+        "Brightness": 0.97,
+        "Contrast": 1,
+        "DarkGradientOverlay": False,
+        "EdgeLensDepth": 55,
+        "GradientBottomColor": "#cecece",
+        "GradientBottomDarkColor": "#000000",
+        "GradientBottomOpacity": 0,
+        "GradientCenterColor": "#cecece",
+        "GradientCenterDarkColor": "#000000",
+        "GradientCenterOpacity": 0,
+        "GradientCenterPosition": 0.56,
+        "GradientTopColor": "#cecece",
+        "GradientTopDarkColor": "#000000",
+        "GradientTopOpacity": 0,
+        "HighlightStrength": round(liquid["HighlightStrength"] + (frosted["HighlightStrength"] - liquid["HighlightStrength"]) * t, 3),
+        "HighlightWidth": round(liquid["HighlightWidth"] + (frosted["HighlightWidth"] - liquid["HighlightWidth"]) * t, 2),
+        "MagnifyGlassStrength": 0.132,
+        "NoiseStrength": 0,
+        "RefractionWidth": 9.78,
+        "RgbDriftStrength": 0.54,
+        "Saturation": 1,
+        "SurfaceBlur": surface_blur,
+        "SurfaceTransparencyDark": round(liquid["SurfaceTransparencyDark"] + (frosted["SurfaceTransparencyDark"] - liquid["SurfaceTransparencyDark"]) * t, 2),
+        "SurfaceTransparencyLight": round(liquid["SurfaceTransparencyLight"] + (frosted["SurfaceTransparencyLight"] - liquid["SurfaceTransparencyLight"]) * t, 2),
+    }
+
+
+def apply_dock_glass_kwin(level: int) -> None:
+    """Apply dock_glass level strictly to KWin's dock component and reload liquidglass."""
+    kread = shutil.which("kreadconfig6")
+    kwrite = shutil.which("kwriteconfig6")
+    if not kread or not kwrite:
+        return
+
+    def read_key(key: str, default: str = "") -> str:
+        res = subprocess.run(
+            [kread, "--file", "kwinrc", "--group", "Effect-liquidglass", "--key", key],
+            check=False, capture_output=True, text=True,
+        )
+        val = res.stdout.strip()
+        return val if val else default
+
+    dock_mat = dock_glass_material(level)
+    raw_materials = read_key("ComponentMaterials")
+    try:
+        materials = json.loads(raw_materials) if raw_materials else {}
+    except ValueError:
+        materials = {}
+    if not isinstance(materials, dict):
+        materials = {}
+    materials["dock"] = dock_mat
+    subprocess.run(
+        [kwrite, "--file", "kwinrc", "--group", "Effect-liquidglass",
+         "--key", "ComponentMaterials", json.dumps(materials, separators=(",", ":"))],
+        check=False,
+    )
+
+    raw_profiles = read_key("ComponentMaterialProfiles")
+    if raw_profiles:
+        try:
+            profiles = json.loads(raw_profiles)
+            if isinstance(profiles, dict):
+                preset = read_key("MaterialPreset", "3")
+                tint = read_key("BackingTint", "0")
+                profile_key = f"{preset}:{tint}"
+                if isinstance(profiles.get(profile_key), dict):
+                    profiles[profile_key]["dock"] = dict(dock_mat)
+                    subprocess.run(
+                        [kwrite, "--file", "kwinrc", "--group", "Effect-liquidglass",
+                         "--key", "ComponentMaterialProfiles", json.dumps(profiles, separators=(",", ":"))],
+                        check=False,
+                    )
+        except ValueError:
+            pass
+
+    qdbus = shutil.which("qdbus6") or shutil.which("qdbus")
+    if qdbus:
+        for effect in ("liquidglass", "liquidglass_x11"):
+            subprocess.run(
+                [qdbus, "org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
 
 
 def notify_menubar() -> None:
@@ -144,6 +260,8 @@ def main() -> int:
                         help="Set top bar & right-click menu background style (auto, white, or black).")
     parser.add_argument("--dock-style", choices=("auto", "liquid", "transparent", "frosted"),
                         help="Set bottom Dock style (auto follows Water/Normal/Frosted, or choose liquid/transparent/frosted).")
+    parser.add_argument("--dock-glass", type=int,
+                        help="Set bottom Dock Liquid Glass balance (0 = liquidy light bend, 100 = frosted).")
     parser.add_argument("--dock-transparent", choices=("on", "off", "toggle"),
                         help="Shortcut to switch bottom Dock between transparent and automatic Water/Normal/Frosted glass.")
     parser.add_argument("--dock-height", type=int,
@@ -208,8 +326,18 @@ def main() -> int:
             cfg["menubar_foreground"] = args.foreground
         changed = True
 
-    if args.dock_style is not None:
+    apply_dock_glass = False
+    if args.dock_glass is not None:
+        cfg["dock_glass"] = max(0, min(100, int(args.dock_glass)))
+        cfg["dock_style"] = "auto"
+        changed = True
+        apply_dock_glass = True
+    elif args.dock_style is not None:
         cfg["dock_style"] = args.dock_style
+        if args.dock_style == "liquid":
+            cfg["dock_glass"] = 0
+        elif args.dock_style == "frosted":
+            cfg["dock_glass"] = 100
         changed = True
     elif args.dock_transparent is not None:
         want_transp = toggle_value(cfg["dock_style"] == "transparent", args.dock_transparent)
@@ -257,6 +385,8 @@ def main() -> int:
 
     if changed:
         save_config(cfg)
+        if apply_dock_glass:
+            apply_dock_glass_kwin(cfg["dock_glass"])
         if plasma_h is not None or plasma_mag is not None:
             sync_plasma_dock(plasma_h, plasma_mag)
         if apply_menu_glass:
@@ -282,6 +412,7 @@ def main() -> int:
     if args.status or not any((
         args.show_background, args.reduce_transparency, args.increase_contrast,
         args.liquid_glass, args.foreground, args.menu_style, args.dock_style, args.dock_transparent,
+        args.dock_glass is not None,
         args.dock_height is not None, args.dock_icon_size is not None,
         args.dock_spacing is not None, args.dock_hover_gap is not None, args.dock_width_pad is not None,
         args.dock_magnification is not None, args.dock_hover_expand is not None,
