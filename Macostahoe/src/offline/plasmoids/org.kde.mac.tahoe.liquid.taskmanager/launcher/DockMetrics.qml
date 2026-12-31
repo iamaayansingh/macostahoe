@@ -92,9 +92,8 @@ QtObject {
             return 0.0;
         const _tick = wavePointerX + waveProgress;
         const cellW = Math.max(20, effectiveCellWidth);
-        const c = cachedWaveContentBounds;
         const bounds = cachedWaveBaseBounds;
-        const leftRestEdge = !isNaN(c[0]) ? c[0] : (bounds[0] + baseSidePadding + maxExpandSide);
+        const leftRestEdge = bounds[0] + baseSidePadding + maxExpandSide;
         const cxL = leftRestEdge + 0.5 * cellW;
         const fL = waveFactorAt(waveWindow, cxL);
         const rawPushL = Math.max(0.0, -rawShiftAt(waveWindow, cxL));
@@ -107,9 +106,8 @@ QtObject {
             return 0.0;
         const _tick = wavePointerX + waveProgress;
         const cellW = Math.max(20, effectiveCellWidth);
-        const c = cachedWaveContentBounds;
         const bounds = cachedWaveBaseBounds;
-        const rightRestEdge = !isNaN(c[1]) ? c[1] : (bounds[1] - baseSidePadding - maxExpandSide);
+        const rightRestEdge = bounds[1] - baseSidePadding - maxExpandSide;
         const cxR = rightRestEdge - 0.5 * cellW;
         const fR = waveFactorAt(waveWindow, cxR);
         const rawPushR = Math.max(0.0, rawShiftAt(waveWindow, cxR));

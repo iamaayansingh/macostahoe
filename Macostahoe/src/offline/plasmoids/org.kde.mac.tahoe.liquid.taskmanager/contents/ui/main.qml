@@ -428,18 +428,17 @@ PlasmoidItem {
         }
     }
 
-    property real _cachedTaskOriginTick: -1.0
-    property real _cachedTaskOriginX: 0.0
+    readonly property var _taskOriginCache: ({ tick: -1.0, x: 0.0 })
 
     function taskCenterSceneX(item): real {
         const tick = NativeLauncher.DockMetrics.wavePointerX
             + NativeLauncher.DockMetrics.waveProgress * 100000.0
             + taskList.x * 13.0 + taskList.width * 7.0 + tasks.x * 17.0;
-        if (tick !== _cachedTaskOriginTick) {
-            _cachedTaskOriginTick = tick;
-            _cachedTaskOriginX = taskList.mapToItem(null, 0, 0).x;
+        if (tick !== _taskOriginCache.tick) {
+            _taskOriginCache.tick = tick;
+            _taskOriginCache.x = taskList.mapToItem(null, 0, 0).x;
         }
-        return _cachedTaskOriginX + item.x + item.width * 0.5;
+        return _taskOriginCache.x + item.x + item.width * 0.5;
     }
 
     function magnificationFactorForIndex(index: int): real {
