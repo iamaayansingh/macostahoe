@@ -499,7 +499,7 @@ void MenuBarController::syncDockGlassMask()
 
     QRegion targetInput(sceneRect);
     if (m_dockHoverActive) {
-        const QRect wantedInput = QRect(sceneRect.x() - 24, 0, sceneRect.width() + 48, m_dockWindow->height())
+        const QRect wantedInput = QRect(sceneRect.x() - 4, 0, sceneRect.width() + 8, m_dockWindow->height())
                                       .intersected(bounds);
         if (m_hoverInputRect.isEmpty() || !m_hoverInputRect.contains(wantedInput)) {
             m_hoverInputRect = m_hoverInputRect.isEmpty()

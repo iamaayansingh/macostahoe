@@ -143,7 +143,7 @@ PlasmaCore.ToolTipArea {
     // Keep the bottom edge anchored along the dock baseline so magnified icons
     // rise cleanly upward above the capsule while horizontal shift prevents overlap.
     readonly property real dockHoverLift: dockWaveEligible
-        ? height * (dockScale - 1.0) / 15 : 0.0
+        ? Math.max(0.5, Math.min(width, height) * (dockScale - 1.0) / 15.0) : 0.0
     readonly property real dockHorizontalShift: dockWaveEligible
         ? tasksRoot.dockHorizontalShiftForIndex(index) : 0.0
     readonly property int dockZ: dockWaveEligible

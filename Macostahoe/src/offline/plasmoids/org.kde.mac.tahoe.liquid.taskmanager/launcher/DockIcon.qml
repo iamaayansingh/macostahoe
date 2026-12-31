@@ -33,7 +33,9 @@ Item {
     readonly property real waveFactor: waveEnabled ? DockMetrics.waveFactorAt(Window.window, baseSceneX) : 0.0
     readonly property real waveScale: waveEnabled ? 1.0 + DockMetrics.waveExtraScale * waveFactor : 1.0
     readonly property real waveShift: waveEnabled ? DockMetrics.waveShiftAt(Window.window, baseSceneX) : 0.0
-    readonly property real waveLift: waveEnabled ? visualHeight * (waveScale - 1.0) / 15 : 0.0
+    readonly property real waveLift: waveEnabled
+        ? Math.max(0.5, Math.min(Math.max(16, width - leftEdgePad - rightEdgePad), visualHeight) * (waveScale - 1.0) / 15.0)
+        : 0.0
 
     z: dockWaveEligible ? Math.round((waveScale - 1.0) * 100) : (hovered ? 10 : 0)
     scale: dockWaveEligible ? waveScale : (inPanel && !vertical && hovered ? 1.09 : 1.0)
