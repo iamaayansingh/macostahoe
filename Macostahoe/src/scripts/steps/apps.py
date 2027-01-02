@@ -728,6 +728,16 @@ def _configure_iphone_mirroring_kwin(base_home: Path, config_home: Path) -> None
         if "uxplay" not in exclusions:
             exclusions.append("uxplay")
             kw_write("--file", "kwinrc", "--group", "Round-Corners", "--key", "Exclusions", ",".join(exclusions))
+        glass_classes = [x.strip() for x in kw_read("kwinrc", "Effect-liquidglass", "WindowClasses").split(",") if x.strip()]
+        changed_glass = False
+        for cls in ("uxplay", "mactahoe-siri", "siri", "mttkde-siri-orb"):
+            if cls not in glass_classes:
+                glass_classes.append(cls)
+                changed_glass = True
+        if changed_glass:
+            kw_write("--file", "kwinrc", "--group", "Effect-liquidglass", "--key", "WindowClasses", ",".join(glass_classes))
+        qdbus_call("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", "kwin4_effect_shapecorners")
+        qdbus_call("org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", "liquidglass")
         qdbus_call("org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
 
 
@@ -781,9 +791,13 @@ def install_tahoe_helpers(
 
     copies: tuple[tuple[str, Path, int], ...] = (
         ("tahoe_ui_kit.py", kit_dir / "tahoe_ui_kit.py", 0o644),
+        ("siri_orb.html", kit_dir / "siri_orb.html", 0o644),
+        ("mactahoe-siri", bin_dir / "mactahoe-siri", 0o755),
         ("airplay-vnc", bin_dir / "airplay-vnc", 0o755),
         ("mactahoe-airdrop", bin_dir / "mactahoe-airdrop", 0o755),
         ("mactahoe-reminders", bin_dir / "mactahoe-reminders", 0o755),
+        ("mactahoe-calendar", bin_dir / "mactahoe-calendar", 0o755),
+        ("mactahoe-notes", bin_dir / "mactahoe-notes", 0o755),
         ("mactahoe-clock", bin_dir / "mactahoe-clock", 0o755),
         ("mactahoe-calculator", bin_dir / "mactahoe-calculator", 0o755),
         ("mactahoe-screenrecord", bin_dir / "mactahoe-screenrecord", 0o755),
@@ -795,8 +809,11 @@ def install_tahoe_helpers(
         ("airplay-vnc.svg", icons_dir / "airplay-vnc.svg", 0o644),
         ("mactahoe-airdrop.svg", icons_dir / "mactahoe-airdrop.svg", 0o644),
         ("mactahoe-reminders.png", png_icons_dir / "mactahoe-reminders.png", 0o644),
+        ("mactahoe-calendar.png", png_icons_dir / "mactahoe-calendar.png", 0o644),
+        ("mactahoe-notes.png", png_icons_dir / "mactahoe-notes.png", 0o644),
         ("mactahoe-clock.png", png_icons_dir / "mactahoe-clock.png", 0o644),
         ("mactahoe-calculator.png", png_icons_dir / "mactahoe-calculator.png", 0o644),
+        ("siri-orb.png", png_icons_dir / "siri-orb.png", 0o644),
         ("iphone-mirroring.png", png_icons_dir / "iphone-mirroring.png", 0o644),
         ("iphone-mirroring.png", png_icons_dir / "uxplay.png", 0o644),
     )
@@ -816,11 +833,22 @@ def install_tahoe_helpers(
         _install_service_manager_entry(bin_dir, apps_dir)
     _install_quicklook_dbus_service(bin_dir, base_data)
 
+    scripts_src = src.parents[1] / "scripts"
+    scripts_dest = base_data / "mac-tahoe-liquid-kde/scripts"
+    for sname in ("siri_ai.py", "siri_orb_settings.py"):
+        sfile = scripts_src / sname
+        if sfile.is_file():
+            _write_atomic(scripts_dest / sname, sfile.read_bytes(), 0o644)
+            installed += 1
+
     desktop_entries = (
         ("mactahoe-airdrop.desktop", "@AIRDROP_BIN@", bin_dir / "mactahoe-airdrop"),
         ("mactahoe-reminders.desktop", "@REMINDERS_BIN@", bin_dir / "mactahoe-reminders"),
+        ("mactahoe-calendar.desktop", "@CALENDAR_BIN@", bin_dir / "mactahoe-calendar"),
+        ("mactahoe-notes.desktop", "@NOTES_BIN@", bin_dir / "mactahoe-notes"),
         ("mactahoe-clock.desktop", "@CLOCK_BIN@", bin_dir / "mactahoe-clock"),
         ("mactahoe-calculator.desktop", "@CALCULATOR_BIN@", bin_dir / "mactahoe-calculator"),
+        ("mactahoe-siri.desktop", "@SIRI_BIN@", bin_dir / "mactahoe-siri"),
         ("uxplay.desktop", "@AIRPLAY_BIN@", bin_dir / "airplay-vnc"),
     )
     for fname, token, target_bin in desktop_entries:
@@ -888,8 +916,11 @@ def uninstall_tahoe_helpers(
         "airplay-vnc",
         "mactahoe-airdrop",
         "mactahoe-reminders",
+        "mactahoe-calendar",
+        "mactahoe-notes",
         "mactahoe-clock",
         "mactahoe-calculator",
+        "mactahoe-siri",
         "mactahoe-screenrecord",
         "mactahoe-pw-grab",
         "mactahoe-privacy-probe",
@@ -905,8 +936,11 @@ def uninstall_tahoe_helpers(
     for entry in (
         apps_dir / "mactahoe-airdrop.desktop",
         apps_dir / "mactahoe-reminders.desktop",
+        apps_dir / "mactahoe-calendar.desktop",
+        apps_dir / "mactahoe-notes.desktop",
         apps_dir / "mactahoe-clock.desktop",
         apps_dir / "mactahoe-calculator.desktop",
+        apps_dir / "mactahoe-siri.desktop",
         apps_dir / "uxplay.desktop",
         apps_dir / "org.kde.mac-tahoe-liquid-kde.services.desktop",
     ):
@@ -914,7 +948,7 @@ def uninstall_tahoe_helpers(
 
     for icon in ("airplay-vnc.svg", "mactahoe-airdrop.svg"):
         (icons_dir / icon).unlink(missing_ok=True)
-    for icon in ("mactahoe-reminders.png", "mactahoe-clock.png", "mactahoe-calculator.png", "iphone-mirroring.png", "uxplay.png", "apple-music.png"):
+    for icon in ("mactahoe-reminders.png", "mactahoe-calendar.png", "mactahoe-notes.png", "mactahoe-clock.png", "mactahoe-calculator.png", "siri-orb.png", "iphone-mirroring.png", "uxplay.png", "apple-music.png"):
         (base_data / "icons/hicolor/256x256/apps" / icon).unlink(missing_ok=True)
 
     ql_service = base_data / "dbus-1/services/org.gnome.NautilusPreviewer.service"

@@ -25,8 +25,9 @@
 <entry name="controlLayout" type="String"><default></default></entry>
 <entry name="customCenters" type="String"><default>[]</default></entry>
 <entry name="topBarItems" type="String"><default>[]</default></entry>
-<entry name="batteryIndicator" type="String"><default>green</default></entry>
+<entry name="batteryIndicator" type="String"><default>tahoe</default></entry>
 <entry name="showBatteryPercent" type="Bool"><default>true</default></entry>
+<entry name="showMenuBarSearch" type="Bool"><default>true</default></entry>
 <entry name="notificationWidgets" type="String"><default>[]</default></entry>
 <entry name="notificationWidgetConfigs" type="String"><default>{}</default></entry>
 </group></kcfg>

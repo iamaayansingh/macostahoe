@@ -8,6 +8,6 @@
 -->
 
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"><kcfgfile name=""/><group name="General">
-<entry name="batteryIndicator" type="String"><default>green</default></entry>
+<entry name="batteryIndicator" type="String"><default>tahoe</default></entry>
 <entry name="showBatteryPercent" type="Bool"><default>true</default></entry>
 </group></kcfg>

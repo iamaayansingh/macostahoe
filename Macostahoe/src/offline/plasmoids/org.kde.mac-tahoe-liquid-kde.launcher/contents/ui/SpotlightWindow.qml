@@ -13,6 +13,7 @@ import "js/LauncherGlass.js" as LauncherGlass
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.plasma5support as P5Support
 import org.kde.mac.tahoe.launcher as Native
 
 PlasmaCore.Dialog {
@@ -42,10 +43,15 @@ PlasmaCore.Dialog {
     property int scope: Native.SpotlightModel.Everywhere
     property string question: ""
     property string lastQuestion: ""
+    property bool siriAsking: false
+    property string siriAnswer: ""
+    property string siriError: ""
+    property string siriScreenshot: ""
+    property bool siriNeedSetup: false
     property url previewUrl: ""
     readonly property bool previewing: previewUrl.toString().length > 0
     readonly property bool chat: question.length > 0
-    readonly property bool working: chat && matches.asking
+    readonly property bool working: chat && (matches.asking || siriAsking)
     readonly property bool conversation: chat && !working
     readonly property rect workArea: kicker.workArea
     readonly property bool dark: field.Kirigami.Theme.backgroundColor.hslLightness < 0.5
@@ -88,7 +94,7 @@ PlasmaCore.Dialog {
     readonly property bool gridResults: scope !== Native.SpotlightModel.Everywhere && !kicker.useContentList(scope === Native.SpotlightModel.Applications)
     property bool showAllMatches: false
     readonly property bool smartQuery: !browsing && smartSearch && !chat && scope === Native.SpotlightModel.Everywhere && input.text.trim() !== ""
-    readonly property bool questionOnly: smartQuery && !showAllMatches && matches.webOnly
+    readonly property bool questionOnly: false
     readonly property bool resultsPanel: hasResults && !questionOnly && !(smartQuery && matches.searchPending)
     readonly property bool offerResults: (questionOnly || inlineAnswer) && !chat
     readonly property bool inlineAnswer: smartSearch && !showAllMatches && matches.calculation !== ""
@@ -139,6 +145,23 @@ PlasmaCore.Dialog {
                 radius: r.radius + 1, glass: false
             })));
         }
+    }
+    function launchVoiceOrb() {
+        popup.visible = false;
+        siriVoice.connectSource("sh -c 'nohup \"$HOME/.local/bin/mactahoe-siri\" >/dev/null 2>&1 &'");
+    }
+    function launchSiriApp() {
+        popup.visible = false;
+        siriVoice.connectSource("sh -c 'nohup \"$HOME/.local/bin/mactahoe-siri\" --app >/dev/null 2>&1 &'");
+    }
+    function clearSiriChat() {
+        siriAsking = false;
+        siriAnswer = "";
+        siriError = "";
+        siriScreenshot = "";
+        siriNeedSetup = false;
+        question = "";
+        matches.clearAnswer();
     }
     function position() {
         x = anchoredLeft;
@@ -229,13 +252,20 @@ PlasmaCore.Dialog {
         submitQuestion(input.text.trim());
     }
     function submitQuestion(text) {
-        if (!smartSearch || matches.asking || !text) return;
+        if (!smartSearch || siriAsking || !text) return;
         question = text;
         lastQuestion = text;
         choosing = false;
+        siriAsking = true;
+        siriAnswer = "";
+        siriError = "";
+        siriScreenshot = "";
+        siriNeedSetup = false;
+        matches.clearAnswer();
         input.clear();
         chatScroll.contentItem.contentY = 0;
-        matches.ask(text);
+        const safe = text.replace(/'/g, "'\\''");
+        siriAsk.connectSource("\"" + "$HOME/.local/bin/mactahoe-siri" + "\" --ask-json '" + safe + "' 2>/dev/null || echo '{\"ok\":false,\"error\":\"Siri helper failed\"}'");
         input.forceActiveFocus();
     }
     function updateSearch() {
@@ -247,7 +277,7 @@ PlasmaCore.Dialog {
         openingBrowser = false;
         leaveBrowser();
         pageReveal.cancel();
-        matches.clearAnswer();
+        clearSiriChat();
         matches.search("", Native.SpotlightModel.Everywhere);
     }
     // Plasma can reposition a floating dialog when its results change size.
@@ -290,6 +320,42 @@ PlasmaCore.Dialog {
         readonly property int paintedHeight: popup.barHeight + popup.gap + popup.bodyHeight
             + (popup.offerResults ? showResults.topGap + showResults.height : 0)
         Native.SpotlightModel { id: matches }
+        P5Support.DataSource {
+            id: siriVoice
+            engine: "executable"
+            onNewData: (source, data) => disconnectSource(source)
+        }
+        P5Support.DataSource {
+            id: siriAsk
+            engine: "executable"
+            onNewData: (source, data) => {
+                disconnectSource(source);
+                popup.siriAsking = false;
+                const raw = String(data["stdout"] || "").trim();
+                try {
+                    const obj = JSON.parse(raw);
+                    if (obj.ok) {
+                        popup.siriAnswer = String(obj.answer || "");
+                        popup.siriError = "";
+                        popup.siriScreenshot = String(obj.screenshot || "");
+                        popup.siriNeedSetup = false;
+                    } else {
+                        popup.siriAnswer = "";
+                        popup.siriError = String(obj.error || "Could not get an answer.");
+                        popup.siriScreenshot = String(obj.screenshot || "");
+                        popup.siriNeedSetup = !!obj.need_setup;
+                    }
+                } catch (e) {
+                    popup.siriAnswer = "";
+                    popup.siriError = raw || "Could not contact Siri AI. Check Siri Settings.";
+                    popup.siriNeedSetup = true;
+                }
+            }
+        }
+        Shortcut { sequence: "Alt+1"; context: Qt.WindowShortcut; onActivated: popup.choose(0) }
+        Shortcut { sequence: "Alt+2"; context: Qt.WindowShortcut; onActivated: popup.choose(1) }
+        Shortcut { sequence: "Alt+3"; context: Qt.WindowShortcut; onActivated: popup.choose(2) }
+        Shortcut { sequence: "Alt+4"; context: Qt.WindowShortcut; onActivated: popup.choose(3) }
         component SearchLabel: Text { font.family: popup.textFamily }
         component GlassPane: Item {
             id: pane
@@ -510,7 +576,7 @@ PlasmaCore.Dialog {
                 placeholderText: popup.browsing && kicker.appsWindow.clipboardMode ? popup.modes[3] : popup.chat ? i18n("Ask a follow-up")
                     : popup.scope === Native.SpotlightModel.Files ? popup.modes[1]
                     : popup.scope === Native.SpotlightModel.Actions ? popup.modes[2]
-                    : popup.smartSearch ? i18n("Search or Ask") : i18n("Spotlight Search")
+                    : popup.smartSearch ? i18n("Search or Ask") : i18n("Search or Ask Siri")
                 Component { id: illuminatedCaret; SearchCursor { field: input } }
                 Binding { target: input; property: "cursorDelegate"; when: popup.smartSearch; value: illuminatedCaret }
                 font.family: popup.smartSearch ? popup.textFamily : "SF Pro Display"
@@ -529,7 +595,7 @@ PlasmaCore.Dialog {
                     if (popup.working && event.key !== Qt.Key_Escape) return;
                     const n = event.key - Qt.Key_1;
                     if (popup.browsing) {
-                        if (n >= 0 && n < 4 && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) popup.choose(n);
+                        if (n >= 0 && n < 4 && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier))) popup.choose(n);
                         else if (event.key === Qt.Key_Escape) {
                             if (text.length) clear();
                             else popup.openSearch(popup.smartSearch);
@@ -546,13 +612,13 @@ PlasmaCore.Dialog {
                         const url = matches.fileAt(popup.gridResults ? files.currentIndex : list.currentIndex);
                         if (!url.toString()) return;
                         popup.previewUrl = url;
-                    } else if (n >= 0 && n < 4 && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) popup.choose(n);
+                    } else if (n >= 0 && n < 4 && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier))) popup.choose(n);
                     else if (popup.modeChooserVisible && [Qt.Key_Left, Qt.Key_Up, Qt.Key_Right, Qt.Key_Down, Qt.Key_Tab].includes(event.key)) {
                         const backwards = [Qt.Key_Left, Qt.Key_Up].includes(event.key);
                         popup.modeIndex = (popup.modeIndex + (backwards ? -1 : 1) + 4) % 4;
                     } else if (popup.modeChooserVisible && popup.modeIndex >= 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) popup.choose(popup.modeIndex);
                     else if (event.key === Qt.Key_Escape) {
-                        if (popup.chat) { popup.question = ""; matches.clearAnswer(); input.clear(); }
+                        if (popup.chat) { popup.clearSiriChat(); input.clear(); }
                         else if (input.text.length) input.clear();
                         else if (popup.scope !== Native.SpotlightModel.Everywhere) popup.scope = Native.SpotlightModel.Everywhere;
                         else if (popup.modeMenu) popup.choosing = false;
@@ -583,7 +649,7 @@ PlasmaCore.Dialog {
                         const question = input.text.trim();
                         if (popup.browsing) popup.leaveBrowser();
                         if (question) popup.submitQuestion(question);
-                        else popup.choosing = !popup.choosing;
+                        else popup.launchVoiceOrb();
                     }
                 }
             }
@@ -650,7 +716,7 @@ PlasmaCore.Dialog {
                         }
                         SearchLabel { width: Math.max(0, parent.width - 53); text: modelData; color: popup.ink; height: parent.height; font.pixelSize: 16; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }
                     }
-                    SearchLabel { anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter; color: "#bbbcc0"; text: "⌘" + (index + 1) }
+                    SearchLabel { anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter; color: "#bbbcc0"; text: "Alt+" + (index + 1) }
                     onClicked: popup.choose(index)
                 }
             }
@@ -826,29 +892,108 @@ PlasmaCore.Dialog {
                 required property bool webResult
                 required property bool fileResult
                 readonly property bool classicCalculation: !popup.smartSearch && matches.calculation !== ""
+                readonly property bool showAskSiri: row.webResult && popup.smartSearch
+                    && !popup.previewing && !popup.chat && !popup.browsing
+                    && popup.scope === Native.SpotlightModel.Everywhere && input.text.trim().length > 0
                 leftInset: 0
                 rightInset: 0
                 width: list.width
-                height: classicCalculation ? (index === 0 ? 64 : 56) : 42
+                height: row.showAskSiri ? 84 : (classicCalculation ? (index === 0 ? 64 : 56) : 42)
                 hoverEnabled: true
                 onHoveredChanged: if (hovered) list.currentIndex = row.index
-                background: Rectangle { radius: 9; color: row.ListView.isCurrentItem ? "#38ffffff" : "transparent" }
-                contentItem: Row {
-                    spacing: 12
-                    LauncherIcon {
-                        width: 26
-                        height: parent.height
-                        source: row.decoration
-                        applicationIcon: popup.actionResults || row.model.applicationIcon
-                    }
+                background: Rectangle {
+                    radius: 9
+                    color: (!row.showAskSiri && row.ListView.isCurrentItem) ? "#38ffffff" : "transparent"
+                }
+                contentItem: Item {
+                    anchors.fill: parent
                     Column {
-                        width: parent.width - 48
-                        anchors.verticalCenter: parent.verticalCenter
-                        SearchLabel { text: row.model.display; width: parent.width; color: popup.ink; elide: Text.ElideRight; font.pixelSize: 15 }
-                        SearchLabel { text: row.description || row.group; width: parent.width; color: popup.ink; opacity: .65; elide: Text.ElideMiddle; font.pixelSize: 11 }
+                        anchors.fill: parent
+                        visible: row.showAskSiri
+                        Controls.AbstractButton {
+                            id: askSiriSubRow
+                            width: parent.width; height: 42
+                            hoverEnabled: true
+                            leftPadding: 12; rightPadding: 12
+                            background: Rectangle { radius: 9; color: askSiriSubRow.hovered ? "#38ffffff" : "transparent" }
+                            contentItem: Row {
+                                spacing: 12
+                                Image {
+                                    width: 26; height: 26
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: Qt.resolvedUrl("icons/siri-orb.png")
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true; mipmap: true
+                                    sourceSize: Qt.size(Math.ceil(26 * Screen.devicePixelRatio), Math.ceil(26 * Screen.devicePixelRatio))
+                                }
+                                Column {
+                                    width: parent.width - 48
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    SearchLabel { text: i18n("Ask Siri"); width: parent.width; color: popup.ink; elide: Text.ElideRight; font.pixelSize: 15 }
+                                    SearchLabel { text: input.text.trim(); width: parent.width; color: popup.ink; opacity: .65; elide: Text.ElideMiddle; font.pixelSize: 11 }
+                                }
+                            }
+                            onClicked: popup.submitQuestion(input.text.trim())
+                        }
+                        Controls.AbstractButton {
+                            id: webSearchSubRow
+                            width: parent.width; height: 42
+                            hoverEnabled: true
+                            leftPadding: 12; rightPadding: 12
+                            background: Rectangle { radius: 9; color: (webSearchSubRow.hovered || (row.ListView.isCurrentItem && !askSiriSubRow.hovered)) ? "#38ffffff" : "transparent" }
+                            contentItem: Row {
+                                spacing: 12
+                                LauncherIcon {
+                                    width: 26; height: parent.height
+                                    source: Qt.resolvedUrl("icons/safari.png")
+                                    applicationIcon: true
+                                }
+                                Column {
+                                    width: parent.width - 48
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    SearchLabel {
+                                        text: !/^https?:\/\//i.test(input.text.trim()) ? i18n("Search in Web") : row.model.display
+                                        width: parent.width; color: popup.ink; elide: Text.ElideRight; font.pixelSize: 15
+                                    }
+                                    SearchLabel {
+                                        text: !/^https?:\/\//i.test(input.text.trim()) ? input.text.trim() : (row.description || row.group)
+                                        width: parent.width; color: popup.ink; opacity: .65; elide: Text.ElideMiddle; font.pixelSize: 11
+                                    }
+                                }
+                            }
+                            onClicked: if (filters.viewModel.activate(row.index)) popup.visible = false
+                        }
+                    }
+                    Row {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                        visible: !row.showAskSiri
+                        spacing: 12
+                        LauncherIcon {
+                            width: 26
+                            height: parent.height
+                            source: row.webResult ? Qt.resolvedUrl("icons/safari.png") : row.decoration
+                            applicationIcon: popup.actionResults || row.webResult || row.model.applicationIcon
+                        }
+                        Column {
+                            width: parent.width - 48
+                            anchors.verticalCenter: parent.verticalCenter
+                            SearchLabel {
+                                text: row.webResult && !/^https?:\/\//i.test(input.text.trim())
+                                    ? i18n("Search in Web")
+                                    : row.model.display
+                                width: parent.width; color: popup.ink; elide: Text.ElideRight; font.pixelSize: 15
+                            }
+                            SearchLabel {
+                                text: row.webResult && !/^https?:\/\//i.test(input.text.trim())
+                                    ? input.text.trim()
+                                    : (row.description || row.group)
+                                width: parent.width; color: popup.ink; opacity: .65; elide: Text.ElideMiddle; font.pixelSize: 11
+                            }
+                        }
                     }
                 }
-                onClicked: if (filters.viewModel.activate(index)) popup.visible = false
+                onClicked: if (!row.showAskSiri && filters.viewModel.activate(index)) popup.visible = false
                 DragHandler {
                     target: null
                     enabled: row.url.toString().length > 0
@@ -894,44 +1039,69 @@ PlasmaCore.Dialog {
             clip: true
             Column {
                 width: chatScroll.availableWidth
-                spacing: 16
+                spacing: 14
+                Image {
+                    visible: popup.siriScreenshot.length > 0
+                    source: popup.siriScreenshot.length > 0 ? ("file://" + popup.siriScreenshot) : ""
+                    width: Math.min(parent.width, 340)
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: 680
+                }
                 TextEdit {
                     width: parent.width
                     readOnly: true
                     selectByMouse: true
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
-                    text: matches.answerError || matches.answer
+                    text: popup.siriError || popup.siriAnswer || matches.answerError || matches.answer
                     color: popup.ink
                     font.family: popup.textFamily
                     font.letterSpacing: -0.22
                     font.pixelSize: 15
                 }
-                Controls.Button {
-                    id: assistanceSettings
-                    visible: matches.answerError.length > 0
-                    text: i18n("AI Assistance Settings")
-                    font.family: popup.textFamily
-                    horizontalPadding: 12
-                    verticalPadding: 5
-                    width: Math.min(implicitWidth, parent.width)
-                    contentItem: Text {
-                        text: assistanceSettings.text
-                        font: assistanceSettings.font
-                        color: popup.ink
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        wrapMode: Text.WordWrap
-                        renderType: GraphicsInfo.api === GraphicsInfo.Software ? Text.QtRendering : Text.CurveRendering
+                Row {
+                    spacing: 8
+                    Controls.Button {
+                        id: openSiriAppBtn
+                        visible: popup.siriAnswer.length > 0
+                        text: i18n("Open in Siri App")
+                        font.family: popup.textFamily
+                        horizontalPadding: 12; verticalPadding: 5
+                        contentItem: Text {
+                            text: openSiriAppBtn.text; font: openSiriAppBtn.font; color: popup.ink
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: Math.min(10, height / 2)
+                            color: openSiriAppBtn.hovered ? "#440a84ff" : "#2c0a84ff"
+                        }
+                        onClicked: popup.launchSiriApp()
                     }
-                    background: Rectangle {
-                        radius: Math.min(10, height / 2)
-                        antialiasing: true
-                        color: assistanceSettings.down ? "#48ffffff" : assistanceSettings.hovered ? "#38ffffff" : "#24ffffff"
-                        border.width: assistanceSettings.visualFocus ? 1 : 0
-                        border.color: popup.ink
+                    Controls.Button {
+                        id: assistanceSettings
+                        visible: popup.siriError.length > 0 || popup.siriNeedSetup || matches.answerError.length > 0
+                        text: i18n("Siri Settings")
+                        font.family: popup.textFamily
+                        horizontalPadding: 12
+                        verticalPadding: 5
+                        contentItem: Text {
+                            text: assistanceSettings.text
+                            font: assistanceSettings.font
+                            color: popup.ink
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.WordWrap
+                            renderType: GraphicsInfo.api === GraphicsInfo.Software ? Text.QtRendering : Text.CurveRendering
+                        }
+                        background: Rectangle {
+                            radius: Math.min(10, height / 2)
+                            antialiasing: true
+                            color: assistanceSettings.down ? "#48ffffff" : assistanceSettings.hovered ? "#38ffffff" : "#24ffffff"
+                            border.width: assistanceSettings.visualFocus ? 1 : 0
+                            border.color: popup.ink
+                        }
+                        onClicked: { popup.visible = false; Native.SettingsRoute.open("siri"); }
                     }
-                    onClicked: { popup.visible = false; Native.SettingsRoute.open("siri"); }
                 }
             }
         }

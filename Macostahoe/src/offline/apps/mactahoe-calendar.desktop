@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+GenericName=Calendar & Events
+Comment=macOS Tahoe Calendar with Day, Week, Month, Year views and real-time Reminders sync
+Exec=@CALENDAR_BIN@
+Icon=mactahoe-calendar
+Terminal=false
+Categories=Office;Calendar;Utility;
+Keywords=calendar;events;schedule;reminders;appointments;
+StartupWMClass=mactahoe-calendar
+StartupNotify=false

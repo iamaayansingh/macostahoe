@@ -134,7 +134,7 @@ SECTIONS = {
     "dock_bar": SUMMARY_SECTIONS["dock_bar"],
     "windows": ("Windows", "windows", ("window_controls", "button_position", "shadows")),
     "applications": ("Applications", "apps", ("files", "firefox")),
-    "siri": ("AI Assistance", "siri", ()),
+    "siri": ("Siri", "siri", ()),
     "spotlight": ("Spotlight", "spotlight", ("launcher",)),
     "preferences": ("Preferences", "notification-options", ()),
     "startup": SUMMARY_SECTIONS["startup"],
@@ -159,7 +159,7 @@ SETTINGS_PAGES = {
 SIDEBAR_ORDER = (
     "wifi", "bluetooth", "sharing", "battery",
     "general", "theme", "dock_bar", "display", "desktop", "lock_screen", "passwords", "widgets", "windows",
-    "siri", "spotlight", "notifications", "volume",
+    "siri", "notifications", "volume",
 )
 MATERIAL_PAGES = {"material-editor": "Acrylic Glass"}
 GENERAL_PAGES = ("account", "about", "storage", "coming_soon", "updates", "language", "applications", "startup", "preferences", "restoration")
@@ -174,7 +174,7 @@ SIDEBAR_COLORS = {
     "startup": "#77777e", "preferences": "#77777e",
 }
 SECTION_ALIASES = {**MERGED, "support": "general", "appearance": "theme", "acrylic_glass": "theme",
-                   "weather_panel": "widgets", "desktop_widget": "widgets"}
+                   "weather_panel": "widgets", "desktop_widget": "widgets", "spotlight": "siri"}
 
 
 def settings_section(section, widget):
@@ -220,6 +220,22 @@ SETTINGS_GLYPHS = {
 
 def settings_icon(page, size=22, *, color=None):
     """Set the original white section glyph into a fixed-color squircle."""
+    if page == "siri":
+        from pathlib import Path
+        for cand in (
+            Path(__file__).resolve().parent.parent / "offline/apps/siri-orb.png",
+            Path.home() / ".local/share/icons/hicolor/256x256/apps/siri-orb.png",
+        ):
+            if cand.is_file():
+                pix = QPixmap(str(cand))
+                if not pix.isNull():
+                    scaled = pix.scaled(size * 2, size * 2, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                    scaled.setDevicePixelRatio(2.0)
+                    icon = QIcon(scaled)
+                    for mode in (QIcon.Mode.Normal, QIcon.Mode.Active, QIcon.Mode.Selected):
+                        for state in (QIcon.State.Off, QIcon.State.On):
+                            icon.addPixmap(scaled, mode, state)
+                    return icon
     return settings_symbol_icon(SETTINGS_PAGES[page][1], size, color or SIDEBAR_COLORS[page])
 
 
@@ -2775,7 +2791,7 @@ class InstallerWindow(OpaqueSurface):
             if page == "spotlight":
                 terms += ("Search or Ask", "Always show smart Spotlight", "Always show Spotlight search", "Spotlight and launcher scale")
             elif page == "siri":
-                terms += ("Ollama", "llama.cpp", "Server address", "Local model")
+                terms += ("Siri", "Spotlight", "Search or Ask", "Always show smart Spotlight", "Spotlight and launcher scale", "Apple Intelligence", "Google", "Gemini", "DeepSeek", "OpenAI", "Anthropic", "Claude", "Groq", "OpenRouter", "Ollama", "llama.cpp", "API Key", "Server address", "Local model", "Orb", "Voice", "Microphone", "Mic", "Input", "Language", "Responses")
             elif page == "restoration":
                 terms += ("Reinstall", "Uninstall")
             elif page == "updates":

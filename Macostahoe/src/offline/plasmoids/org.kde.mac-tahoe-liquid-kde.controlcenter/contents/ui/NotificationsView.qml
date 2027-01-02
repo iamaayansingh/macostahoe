@@ -6,6 +6,7 @@
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import Qt5Compat.GraphicalEffects
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import org.kde.kirigami as Kirigami
@@ -216,6 +217,13 @@ Page {
                 const bp = editWidgetsTile.mapToItem(view, 0, 0);
                 areas.push({x: bp.x, y: bp.y, width: editWidgetsTile.width, height: editWidgetsTile.height, radius: editWidgetsTile.cornerRadius, fill: editWidgetsTile.fillColor, material: editWidgetsTile.contrastMaterial});
             }
+            if (view._bottomFadeHeight > 0.5) {
+                const fadeEnd = Math.round(scroll.y + scroll.height - 4);
+                const fadeH = Math.max(1, Math.round(view._bottomFadeHeight));
+                // Non-overlapping 4px flat marker in the left shadow margin tells
+                // KWin liquidglass the exact bottom fade band for scrollable cards.
+                areas.push({x: -14, y: fadeEnd - fadeH, width: 4, height: fadeH, radius: 0, glass: true});
+            }
         }
         else areas.push({x:clear.mapToItem(view,0,0).x, y:clear.mapToItem(view,0,0).y, width:20, height:20, radius:10});
         return areas;
@@ -300,10 +308,15 @@ Page {
     }
     // Unified scrollable body: notifications + pinned widgets scroll together cleanly,
     // keeping "Notification Center" pinned at top and "Edit Widgets" always visible at bottom!
-    readonly property real _reservedChrome: (header.implicitHeight || 24) + (view.standalone ? 44 : 0) + (emptyLabel.visible ? emptyLabel.implicitHeight + 6 : 0) + 18
+    readonly property real _reservedChrome: (header.implicitHeight || 24) + (view.standalone ? 36 : 0) + (emptyLabel.visible ? emptyLabel.implicitHeight + 6 : 0) + 12
     readonly property real _maxBodyHeight: Math.max(120, view.maxTotalHeight - _reservedChrome)
     readonly property real _totalBodyHeight: (view.history.count > 0 ? list.contentHeight + 6 : 0)
         + (widgetsArea.visible ? widgetsArea.implicitHeight + 8 : 0)
+
+    readonly property real _scrollRemaining: Math.max(0, bodyFlick.contentHeight - bodyFlick.height - bodyFlick.contentY)
+    readonly property real _bottomFadeHeight: (view.standalone && bodyFlick.contentHeight > bodyFlick.height + 0.5)
+        ? Math.min(96, _scrollRemaining)
+        : 0
 
     Item {
         id: scroll
@@ -315,80 +328,108 @@ Page {
         visible: view.history.count > 0 || widgetsArea.visible
         clip: true
 
-        Flickable {
-            id: bodyFlick
+        Item {
+            id: scrollFadeHost
             x: 8; y: scroll.topPadding
             width: parent.width - 16
             height: Math.max(0, parent.height - scroll.topPadding - 4)
-            contentWidth: width
-            contentHeight: bodyCol.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: !widgetsGrid.draggingActive
-            clip: true
-            QQC.ScrollBar.vertical: QQC.ScrollBar {
-                policy: QQC.ScrollBar.AsNeeded
+            readonly property real fadeFraction: height > 0 ? Math.min(1, view._bottomFadeHeight / height) : 0
+            readonly property bool useFade: fadeFraction > 0.001 && GraphicsInfo.api !== GraphicsInfo.Software
+            layer.enabled: useFade
+            layer.effect: OpacityMask {
+                maskSource: scrollFadeMask
             }
 
-            ColumnLayout {
-                id: bodyCol
-                width: bodyFlick.width
-                spacing: 10
+            Flickable {
+                id: bodyFlick
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: bodyCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: !widgetsGrid.draggingActive
+                clip: true
+                QQC.ScrollBar.vertical: QQC.ScrollBar {
+                    policy: QQC.ScrollBar.AsNeeded
+                }
 
-                ListView {
-                    id: list
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: view.history.count > 0 ? contentHeight : 0
-                    visible: view.history.count > 0
-                    interactive: false
-                    spacing: 0
-                    model: view.history
-                    delegate: Item {
-                        id: entry
-                        objectName: "historyNotificationDelegate"
-                        required property var model
-                        required property int index
-                        readonly property bool stacked: !!model.isGroup && !model.isGroupExpanded
-                        readonly property var surface: card
-                        visible: !model.isInGroup || model.isGroupExpanded
-                        width: ListView.view.width
-                        height: visible ? card.implicitHeight + 6 : 0
-                        NotificationStackSurface {
-                            id: card
-                            glassTint: view.glassTint
-                            width: parent.width; height: implicitHeight
-                            depth: entry.stacked ? Math.min(2, Math.max(1, Number(entry.model.groupChildrenCount || 2)-1)) : 0
-                            contentItem: NotificationCard {
-                                model: entry.model
-                                index: entry.index
-                                history: view.history
-                                previewHistory: details
-                                glassTint: card.glassTint
-                                backdropColor: view.backdropColor
-                                surfaceColor: card.fillColor
+                ColumnLayout {
+                    id: bodyCol
+                    width: bodyFlick.width
+                    spacing: 10
+
+                    ListView {
+                        id: list
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: view.history.count > 0 ? contentHeight : 0
+                        visible: view.history.count > 0
+                        interactive: false
+                        spacing: 0
+                        model: view.history
+                        delegate: Item {
+                            id: entry
+                            objectName: "historyNotificationDelegate"
+                            required property var model
+                            required property int index
+                            readonly property bool stacked: !!model.isGroup && !model.isGroupExpanded
+                            readonly property var surface: card
+                            visible: !model.isInGroup || model.isGroupExpanded
+                            width: ListView.view.width
+                            height: visible ? card.implicitHeight + 6 : 0
+                            NotificationStackSurface {
+                                id: card
+                                glassTint: view.glassTint
+                                width: parent.width; height: implicitHeight
+                                depth: entry.stacked ? Math.min(2, Math.max(1, Number(entry.model.groupChildrenCount || 2)-1)) : 0
+                                contentItem: NotificationCard {
+                                    model: entry.model
+                                    index: entry.index
+                                    history: view.history
+                                    previewHistory: details
+                                    glassTint: card.glassTint
+                                    backdropColor: view.backdropColor
+                                    surfaceColor: card.fillColor
+                                }
                             }
                         }
                     }
-                }
 
-                // Notification Center Widgets section
-                Item {
-                    id: widgetsArea
-                    visible: view.standalone && view.placedWidgets.length > 0
-                    Layout.fillWidth: true
-                    implicitHeight: view.placedWidgets.length > 0 ? widgetsGrid.implicitHeight : 0
-                    Layout.preferredHeight: implicitHeight
+                    // Notification Center Widgets section
+                    Item {
+                        id: widgetsArea
+                        visible: view.standalone && view.placedWidgets.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: view.placedWidgets.length > 0 ? widgetsGrid.implicitHeight : 0
+                        Layout.preferredHeight: implicitHeight
 
-                    NotificationWidgets {
-                        id: widgetsGrid
-                        width: parent.width
-                        cellSize: WidgetCatalog.desktopCellSize(Screen ? Screen.height : 768)
-                        items: view.placedWidgets
-                        widgetConfigs: view.widgetConfigs
-                        editing: view.editing
-                        onLayoutCommitted: nextItems => view._saveWidgets(nextItems)
-                        onRemoveRequested: uid => view.removeNotificationWidget(uid)
+                        NotificationWidgets {
+                            id: widgetsGrid
+                            width: parent.width
+                            cellSize: WidgetCatalog.desktopCellSize(Screen ? Screen.height : 768)
+                            items: view.placedWidgets
+                            widgetConfigs: view.widgetConfigs
+                            editing: view.editing
+                            onLayoutCommitted: nextItems => view._saveWidgets(nextItems)
+                            onRemoveRequested: uid => view.removeNotificationWidget(uid)
+                        }
                     }
                 }
+            }
+        }
+
+        Rectangle {
+            id: scrollFadeMask
+            x: scrollFadeHost.x
+            y: scrollFadeHost.y
+            width: scrollFadeHost.width
+            height: scrollFadeHost.height
+            visible: false
+            layer.enabled: scrollFadeHost.useFade
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#ffffffff" }
+                GradientStop { position: Math.max(0.0, 1.0 - scrollFadeHost.fadeFraction); color: "#ffffffff" }
+                GradientStop { position: Math.max(0.0, 1.0 - scrollFadeHost.fadeFraction * 0.55); color: "#b3ffffff" }
+                GradientStop { position: Math.max(0.0, 1.0 - scrollFadeHost.fadeFraction * 0.22); color: "#40ffffff" }
+                GradientStop { position: 1.0; color: "#00ffffff" }
             }
         }
     }

@@ -1762,6 +1762,9 @@ bool BlurEffect::shouldBlur(const EffectWindow* w, int mask, const WindowPaintDa
     if (windowClass == QStringLiteral("xwaylandvideobridge")) {
         return false;
     }
+    if (windowClass == QStringLiteral("uxplay") || resourceName == QStringLiteral("uxplay")) {
+        return false;
+    }
 
     // Spectacle's full-screen capture / rectangular-region overlay must
     // never be blurred — otherwise the selector frosts the frozen desktop
@@ -2126,10 +2129,20 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
         && isProjectNotification(w->window()->resourceClass(), w->caption());
     // A thin slice at the bottom of the list can also rasterize as a rectangle.
     const ClientBlurShape *header = nullptr;
+    const ClientBlurShape *bottomFadeMarker = nullptr;
     if (history && !shapes.isEmpty()) {
         const auto &first = *std::min_element(shapes.cbegin(), shapes.cend(),
             [](const auto &a, const auto &b) { return a.bounds.top() < b.bounds.top(); });
         if (first.radius == 0.0f && first.rasterClip.isEmpty()) header = &first;
+        // A narrow flat strip in the left shadow margin encodes the scroll
+        // bottom-fade band without merging with any notification card.
+        for (const auto &shape : shapes) {
+            if (&shape != header && shape.radius == 0.0f && shape.rasterClip.isEmpty()
+                && shape.bounds.width() > 0 && shape.bounds.width() <= 6) {
+                bottomFadeMarker = &shape;
+                break;
+            }
+        }
     }
     const bool seamlessBackdrop = optics.backdropFeather > 0 && !shapes.isEmpty()
         && (history || (shapes.size() >= 2 && w->caption() == QStringLiteral("mttkde-control-center")));
@@ -2139,6 +2152,7 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
         // Rasterize complete tile bounds; the SDF supplies the curved edge.
         blurShape = Region();
         for (const auto &shape : shapes) {
+            if (&shape == bottomFadeMarker) continue;
             if (shape.rasterClip.isEmpty())
                 blurShape += shape.bounds.translated(w->pos().toPoint());
             else
@@ -2718,6 +2732,23 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
         cardContrast = QVector4D(m_cardContrast.x(), m_cardContrast.y(), transmission, whiteFill);
     }
 
+    QVector2D bottomFadeRange;
+    if (!wobblySurface && bottomFadeMarker) {
+        const QRectF rect = bottomFadeMarker->surfaceRect().translated(w->pos());
+        const QRectF moved{w->x() + (rect.x() - w->x()) * data.xScale() + data.xTranslation(),
+                           w->y() + (rect.y() - w->y()) * data.yScale() + data.yTranslation(),
+                           rect.width() * data.xScale(), rect.height() * data.yScale()};
+        const QRectF box = scaledRect(moved, viewport.scale())
+    #if defined(GLASS_X11)
+            .translated(-deviceBackgroundRect.topLeft());
+    #else
+            .translated(-scaledBackgroundRect.topLeft());
+    #endif
+        if (box.bottom() > box.top()) {
+            bottomFadeRange = QVector2D(float(box.top()), float(box.bottom()));
+        }
+    }
+
     // Composite only the damaged part of the seamless backdrop.
     if (!wobblySurface && seamlessBackdrop) {
         constexpr int maxShapes = 24;
@@ -2726,6 +2757,7 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
         float topFade = optics.backdropTopFade * viewport.scale();
         int count = 0;
         for (const auto &shape : shapes) {
+            if (&shape == bottomFadeMarker) continue;
             if (count >= maxShapes) break;
             const QRectF rect = shape.surfaceRect().translated(w->pos());
             const QRectF moved{w->x() + (rect.x() - w->x()) * data.xScale() + data.xTranslation(),
@@ -2770,6 +2802,8 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
         glUniform1f(shader->uniformLocation("backdropShadow"), optics.backdropShadow);
         glUniform1f(shader->uniformLocation("backdropCurve"), optics.backdropCurve);
         glUniform1f(shader->uniformLocation("backdropTopFade"), topFade);
+        glUniform2f(shader->uniformLocation("backdropBottomFade"), bottomFadeRange.x(), bottomFadeRange.y());
+        glUniform2f(shader->uniformLocation("cardBottomFade"), 0.0f, 0.0f);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         vbo->draw(GL_TRIANGLES, 6 + vertexCount, backdropVertexCount);
@@ -2786,11 +2820,15 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
     }
     const qsizetype surfaceCount = wobblySurface ? 1 : std::max(qsizetype(1), shapes.size());
     for (qsizetype surfaceIndex = 0; surfaceIndex < surfaceCount; ++surfaceIndex) {
+        bool fadeThisShape = false;
         if (!wobblySurface && !shapes.isEmpty()) {
             const auto &shape = shapes[surfaceIndex];
             // The flat header defines background coverage only. Its text floats
             // directly over the feathered backdrop, without a lens or rim.
-            if (&shape == header) continue;
+            if (&shape == header || &shape == bottomFadeMarker) continue;
+            fadeThisShape = bottomFadeMarker
+                && bottomFadeRange.y() > bottomFadeRange.x()
+                && shape.bounds.top() < bottomFadeMarker->bounds.bottom();
             surfaceRect = shape.surfaceRect().translated(w->pos());
             const float radius = shape.cornerRadius();
             cornerRadius = BorderRadius(radius, radius, radius, radius);
@@ -2827,6 +2865,10 @@ void BlurEffect::blurSurfaces(const RenderTarget &renderTarget, const RenderView
         m_roundedOnscreenPass.shader->setUniform(m_roundedOnscreenPass.cornerSquircleLocation, cornerSquircle);
         m_roundedOnscreenPass.shader->setUniform(m_roundedOnscreenPass.cornerRadiusLocation, nativeCornerRadius.toVector());
         m_roundedOnscreenPass.shader->setUniform(m_roundedOnscreenPass.opacityLocation, surfaceOpacity);
+        glUniform2f(m_roundedOnscreenPass.shader->uniformLocation("cardBottomFade"),
+                    fadeThisShape ? bottomFadeRange.x() : 0.0f,
+                    fadeThisShape ? bottomFadeRange.y() : 0.0f);
+        glUniform2f(m_roundedOnscreenPass.shader->uniformLocation("backdropBottomFade"), 0.0f, 0.0f);
         glUniform1f(m_roundedOnscreenPass.shader->uniformLocation("glassReveal"), blurInfo.glassReveal);
         glUniform1i(m_roundedOnscreenPass.shader->uniformLocation("sharpBackdrop"), 1);
         m_roundedOnscreenPass.shader->setUniform(m_roundedOnscreenPass.blurSizeLocation, QVector2D(nativeBox.width(), nativeBox.height()));

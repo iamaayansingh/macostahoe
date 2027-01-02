@@ -77,7 +77,7 @@ RowLayout {
         }
 
         Keys.onPressed: event => {
-            if ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+            if ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier))
                 && event.key >= Qt.Key_1 && event.key <= Qt.Key_4) {
                 const category = event.key - Qt.Key_1;
                 main.selectCategory(category);

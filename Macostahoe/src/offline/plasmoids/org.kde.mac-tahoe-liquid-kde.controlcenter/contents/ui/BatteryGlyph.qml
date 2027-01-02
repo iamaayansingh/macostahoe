@@ -27,18 +27,19 @@ Item {
     readonly property bool showPlug: plugged && !charging
     property bool lowPower: false
     property bool showPercent: true
-    // "green" (default) or "bolt" (filled capsule with tall outlined lightning bolt when plugged/charging)
-    property string indicatorStyle: "green"
+    // "green" (old), "bolt" (old outlined capsule with tall cutout bolt), or "tahoe" (new solid rounded pill with tall bold solid bolt + cutout halo)
+    property string indicatorStyle: "tahoe"
     property color color: "white"
 
     readonly property real level: Math.max(0, Math.min(100, Number(percent) || 0))
     readonly property bool onPower: charging || plugged
+    readonly property bool showTahoePill: onPower && !lowPower && indicatorStyle === "tahoe"
     readonly property bool showWhiteBolt: onPower && !lowPower && indicatorStyle === "bolt"
     readonly property bool lowBattery: !onPower && level <= 20
     readonly property color fillColor: lowPower
         ? "#ffcc00"
         : onPower
-            ? (showWhiteBolt ? glyph.color : "#34c759")
+            ? ((showWhiteBolt || showTahoePill) ? glyph.color : "#34c759")
             : lowBattery
                 ? "#ff3b30"
                 : glyph.color
@@ -50,7 +51,7 @@ Item {
     Behavior on animatedFillColor { ColorAnimation { duration: 180 } }
 
     implicitWidth: row.implicitWidth
-    implicitHeight: Math.max(captionText.implicitHeight, 18)
+    implicitHeight: Math.max(captionText.implicitHeight, 20)
 
     Row {
         id: row
@@ -70,13 +71,13 @@ Item {
             renderType: Text.QtRendering
         }
 
-        // Extra vertical room (18px for 12px body) so the tall bolt cutout tips never clip.
+        // Extra vertical room (20px for 13.6px Tahoe / 12px classic body) so the tall bolt tips never clip.
         Canvas {
             id: canvas
             objectName: "batteryFill"
             anchors.verticalCenter: parent.verticalCenter
-            width: 27
-            height: 18
+            width: 29
+            height: 20
             antialiasing: true
             renderStrategy: Canvas.Cooperative
 
@@ -85,12 +86,14 @@ Item {
             readonly property color _ink: glyph.color
             readonly property bool _charging: glyph.charging
             readonly property bool _boltMode: glyph.showWhiteBolt
+            readonly property bool _tahoeMode: glyph.showTahoePill
 
             on_LevelChanged: requestPaint()
             on_FillChanged: requestPaint()
             on_InkChanged: requestPaint()
             on_ChargingChanged: requestPaint()
             on_BoltModeChanged: requestPaint()
+            on_TahoeModeChanged: requestPaint()
             onVisibleChanged: if (visible) requestPaint()
             Component.onCompleted: requestPaint()
 
@@ -100,11 +103,11 @@ Item {
                 ctx.clearRect(0, 0, width, height);
                 ctx.save();
 
-                // Keep helper coords crisp inside the 27x18 logical box (12px body centered vertically at y=3).
-                const bx = 0.6;
-                const by = 3.0;
+                // Keep helper coords crisp inside the 29x20 logical box (12px classic body centered vertically at y=4).
+                const bx = 0.8;
                 const bw = 23.0;
                 const bh = 12.0;
+                const by = (height - bh) / 2;
                 const br = 3.4;
 
                 function roundRectPath(x, y, w, h, r) {
@@ -137,6 +140,50 @@ Item {
 
                 const outlineAlpha = _boltMode ? 0.78 : 0.60;
                 const outlineColor = Qt.rgba(_ink.r, _ink.g, _ink.b, outlineAlpha);
+
+                // macOS Tahoe charging icon: full-size solid rounded pill + tall bold solid bolt framed by a clean cutout halo
+                if (_tahoeMode) {
+                    const tx = 0.6;
+                    const tw = 23.4;
+                    const th = 13.6;
+                    const ty = (height - th) / 2;
+                    const tr = 4.4;
+                    const tcx = tx + tw / 2;
+                    const tcy = ty + th / 2;
+
+                    // Solid pill body
+                    roundRectPath(tx, ty, tw, th, tr);
+                    ctx.fillStyle = _ink;
+                    ctx.fill();
+
+                    // Right terminal nub (rounded D-cap tucked cleanly beside the pill)
+                    roundRectPath(tx + tw + 0.55, ty + (th - 5.4) / 2, 2.0, 5.4, 1.0);
+                    ctx.fillStyle = Qt.rgba(_ink.r, _ink.g, _ink.b, 0.72);
+                    ctx.fill();
+
+                    // Punch a crisp transparent outline around the tall bold bolt, splitting the pill cleanly into two halves
+                    const boltW = 12.2;
+                    const boltH = 17.6;
+                    ctx.save();
+                    ctx.globalCompositeOperation = "destination-out";
+                    boltPath(tcx, tcy, boltW, boltH);
+                    ctx.lineJoin = "round";
+                    ctx.lineCap = "round";
+                    ctx.lineWidth = 3.0;
+                    ctx.strokeStyle = "rgba(0,0,0,1)";
+                    ctx.stroke();
+                    ctx.fillStyle = "rgba(0,0,0,1)";
+                    ctx.fill();
+                    ctx.restore();
+
+                    // Paint solid white bolt inside the cutout halo, protruding slightly past top & bottom edges
+                    boltPath(tcx, tcy, boltW, boltH);
+                    ctx.lineJoin = "round";
+                    ctx.fillStyle = _ink;
+                    ctx.fill();
+                    ctx.restore();
+                    return;
+                }
 
                 // 1. Capsule outline
                 roundRectPath(bx + 0.5, by + 0.5, bw - 1.0, bh - 1.0, br);

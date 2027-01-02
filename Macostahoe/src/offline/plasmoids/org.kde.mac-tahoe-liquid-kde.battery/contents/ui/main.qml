@@ -35,7 +35,7 @@ PlasmoidItem {
                 plugged: power.pluggedIn
                 lowPower: profiles.activeProfile === "power-saver"
                 showPercent: Plasmoid.configuration.showBatteryPercent !== false
-                indicatorStyle: Plasmoid.configuration.batteryIndicator || "green"
+                indicatorStyle: Plasmoid.configuration.batteryIndicator || "tahoe"
                 color: dragHandler.removing ? "#ff3b30" : button.glyphColor
             }
         }

@@ -148,6 +148,8 @@ PlasmoidItem {
         appsWindow.visible = true;
     }
     function openFloatingSearch(smart) {
+        // Siri replaces Spotlight as the single unified search & voice assistant.
+        smart = true;
         if (spotlightWindow?.visible && spotlightWindow.smartSearch === smart) {
             spotlightWindow.visible = false;
             return;

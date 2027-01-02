@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+GenericName=Notes & Audio Memos
+Comment=macOS Tahoe Notes with Math Notes auto-calculation, attachments, sketches, and audio recording
+Exec=@NOTES_BIN@
+Icon=mactahoe-notes
+Terminal=false
+Categories=Office;Utility;TextEditor;
+Keywords=notes;math;audio;recording;sketch;memo;
+StartupWMClass=mactahoe-notes
+StartupNotify=false

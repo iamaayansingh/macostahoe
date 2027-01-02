@@ -45,6 +45,10 @@ PlasmoidItem {
         Plasmoid.configuration.topBarItems = LayoutData.serializeTopBarItems(next);
     }
     function addTopBarItem(controlId): void {
+        if (controlId === "search") {
+            Plasmoid.configuration.showMenuBarSearch = true;
+            return;
+        }
         saveTopBarItems(LayoutData.addTopBarItem(topBarItems, controlId));
     }
     function removeTopBarItem(controlId): void {
@@ -129,6 +133,7 @@ PlasmoidItem {
         case "focus":         openPopupSection("FocusView.qml"); break;
         case "media":         openPopupSection("MediaDetails.qml"); break;
         case "notifications": openPopupSection("NotificationsView.qml"); break;
+        case "search":        commands.run("spotlight"); break;
         case "sharing":       commands.run("toggleAirdrop"); break;
         case "mirroring":     commands.run("toggleAirplay"); break;
         case "darkMode":      commands.run("auto"); break;
@@ -315,12 +320,20 @@ PlasmoidItem {
         }
 
         PanelButton {
-            visible: root.inMenuBar
+            id: searchBarButton
+            visible: root.inMenuBar && (Plasmoid.configuration.showMenuBarSearch !== false)
             wallpaperTint: root.inMenuBar
             symbol: Qt.resolvedUrl("symbols/mttkde-control-search.svg")
-            // Spotlight is the product name in every language.
-            label: "Spotlight"
+            label: "Siri Search"
             onClicked: commands.run("spotlight")
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: {
+                    root.menuBarItemId = "search";
+                    barItemMenu.anchorItem = searchBarButton;
+                    barItemMenu.openRelative();
+                }
+            }
         }
 
         // Pinned Control Center elements / widgets in the Top Menu Bar (drag outside vertically to remove!).
@@ -417,7 +430,7 @@ PlasmoidItem {
                     plugged: topBarPower.pluggedIn
                     lowPower: topBarProfiles.activeProfile === "power-saver"
                     showPercent: Plasmoid.configuration.showBatteryPercent !== false
-                    indicatorStyle: Plasmoid.configuration.batteryIndicator || "green"
+                    indicatorStyle: Plasmoid.configuration.batteryIndicator || "tahoe"
                     color: pinnedWrap.draggingOut ? "#ff3b30" : pinnedInk.foreground
                 }
 
@@ -749,10 +762,11 @@ PlasmoidItem {
         }
         PanelButton {
             visible: root.inMenuBar && (root.searchLauncher?.siriEnabled ?? false)
+            wallpaperTint: root.inMenuBar
             symbol: Qt.resolvedUrl("ai-assistance.svg")
-            templateIcon: false
-            iconSize: 18
-            label: "Siri AI"
+            templateIcon: true
+            iconSize: 17
+            label: "Siri"
             onClicked: root.searchLauncher?.openFloatingSearch(true)
         }
         }
@@ -1022,7 +1036,13 @@ PlasmoidItem {
         }
         property QtObject removeBarItemAction: PlasmaExtras.MenuItem {
             text: i18n("Remove from Menu Bar")
-            onClicked: root.removeTopBarItem(root.menuBarItemId)
+            onClicked: {
+                if (root.menuBarItemId === "search") {
+                    Plasmoid.configuration.showMenuBarSearch = false;
+                } else {
+                    root.removeTopBarItem(root.menuBarItemId);
+                }
+            }
         }
     }
 
@@ -1030,10 +1050,31 @@ PlasmoidItem {
         id: controlGallery
         visible: false
         placedIds: root.customEditing ? customControls.placedIds : controls.placedIds
-        topBarIds: root.topBarItems
+        topBarIds: {
+            const list = (root.topBarItems || []).slice();
+            if (Plasmoid.configuration.showMenuBarSearch !== false && !list.includes("search")) {
+                list.push("search");
+            }
+            return list;
+        }
         onAddRequested: controlId => {
+            if (controlId === "search") {
+                Plasmoid.configuration.showMenuBarSearch = true;
+                return;
+            }
             if (root.customEditing) customControls.addControlAt(controlId, -1, -1);
             else controls.addControlAt(controlId, -1, -1);
+        }
+        onToggleTopBarRequested: controlId => {
+            if (controlId === "search") {
+                Plasmoid.configuration.showMenuBarSearch = (Plasmoid.configuration.showMenuBarSearch === false);
+                return;
+            }
+            if ((root.topBarItems || []).includes(controlId)) {
+                root.removeTopBarItem(controlId);
+            } else {
+                root.addTopBarItem(controlId);
+            }
         }
         onDragEnded: controlId => {
             // If pointer hovered the Top Menu Bar overlay when released, add even if Wayland cancels onDropped.

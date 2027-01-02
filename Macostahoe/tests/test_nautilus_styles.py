@@ -101,3 +101,16 @@ def test_installed_adaptive_pathbar_matches_primary_theme(repo, monkeypatch, mod
         names = [f'gtk-{mode}.css'] + (['gtk-dark.css'] if mode == 'Dark' else [])
         for name in names:
             assert pathbar_rules(directory / name) == primary, (theme, name, gtk_version)
+
+
+@pytest.mark.parametrize('mode', ['Light', 'Dark'])
+@pytest.mark.parametrize('filename', ['gtk.css', 'gtk-Light.css', 'gtk-Dark.css', 'gtk-dark.css'])
+def test_headerbar_windowhandle_clears_distro_watermark(repo, mode, filename):
+    css = (repo / f'src/offline/gtk/MacTahoeLiquidKde-{mode}/gtk-4.0/{filename}').read_text()
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    rules = {selector.strip(): body
+             for group, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+             for selector in group.split(',')}
+    for selector in ('window headerbar > windowhandle',
+                     'window headerbar > windowhandle:backdrop'):
+        assert 'background-image: none;' in rules[selector]

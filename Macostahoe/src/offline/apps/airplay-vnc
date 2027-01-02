@@ -47,6 +47,40 @@ AIRPLAY_DEFAULTS: dict[str, Any] = {
     "pin_code": "",
     "fixed_ports": True,
     "auto_start_service": False,
+    "last_iphone_name": "",
+}
+
+APPLE_DEVICE_MODELS: dict[str, str] = {
+    "iPhone12,1": "iPhone 11",
+    "iPhone12,3": "iPhone 11 Pro",
+    "iPhone12,5": "iPhone 11 Pro Max",
+    "iPhone12,8": "iPhone SE",
+    "iPhone13,1": "iPhone 12 mini",
+    "iPhone13,2": "iPhone 12",
+    "iPhone13,3": "iPhone 12 Pro",
+    "iPhone13,4": "iPhone 12 Pro Max",
+    "iPhone14,2": "iPhone 13 Pro",
+    "iPhone14,3": "iPhone 13 Pro Max",
+    "iPhone14,4": "iPhone 13 mini",
+    "iPhone14,5": "iPhone 13",
+    "iPhone14,6": "iPhone SE",
+    "iPhone14,7": "iPhone 14",
+    "iPhone14,8": "iPhone 14 Plus",
+    "iPhone15,2": "iPhone 14 Pro",
+    "iPhone15,3": "iPhone 14 Pro Max",
+    "iPhone15,4": "iPhone 15",
+    "iPhone15,5": "iPhone 15 Plus",
+    "iPhone16,1": "iPhone 15 Pro",
+    "iPhone16,2": "iPhone 15 Pro Max",
+    "iPhone17,1": "iPhone 16 Pro",
+    "iPhone17,2": "iPhone 16 Pro Max",
+    "iPhone17,3": "iPhone 16",
+    "iPhone17,4": "iPhone 16 Plus",
+    "iPhone17,5": "iPhone 16e",
+    "iPhone18,1": "iPhone 17 Pro",
+    "iPhone18,2": "iPhone 17 Pro Max",
+    "iPhone18,3": "iPhone 17",
+    "iPhone18,4": "iPhone 17 Air",
 }
 
 FIREWALL_MARKER = AIRPLAY_CFG_DIR / "firewall-allowed.json"
@@ -154,7 +188,51 @@ def load_airplay_config() -> dict[str, Any]:
     cfg["pin_code"] = re.sub(r"\D", "", str(cfg.get("pin_code", "")))[:4]
     cfg["fixed_ports"] = bool(cfg.get("fixed_ports", True))
     cfg["auto_start_service"] = False
+    cfg["last_iphone_name"] = str(cfg.get("last_iphone_name", "")).strip()
     return cfg
+
+
+def resolve_apple_device_name(raw_name: str, model_id: str) -> str:
+    """Resolve a human-readable iPhone/iPad model or custom device name."""
+    mid = model_id.strip()
+    if mid in APPLE_DEVICE_MODELS:
+        return APPLE_DEVICE_MODELS[mid]
+    if mid.startswith("iPad"):
+        return "iPad"
+    clean_raw = raw_name.strip()
+    if clean_raw and clean_raw.lower() != "iphone":
+        return clean_raw
+    if mid.startswith("iPhone"):
+        return "iPhone"
+    return clean_raw or "iPhone"
+
+
+def detect_iphone_name_from_log(log_path: Path | None = None) -> str:
+    """Inspect uxplay.log for the most recent connected Apple device model/name."""
+    path = log_path or _runtime_path("uxplay.log")
+    if not path.is_file():
+        return ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
+    except OSError:
+        return ""
+    pattern = re.compile(r"connection request from\s+(.+?)\s*\(([^)]+)\)\s+with deviceID", re.IGNORECASE)
+    found = ""
+    for line in lines:
+        m = pattern.search(line)
+        if m:
+            found = resolve_apple_device_name(m.group(1), m.group(2))
+    return found
+
+
+def remember_iphone_name(name: str) -> None:
+    clean = name.strip()
+    if not clean:
+        return
+    cfg = load_airplay_config()
+    if cfg.get("last_iphone_name") != clean:
+        cfg["last_iphone_name"] = clean
+        save_airplay_config(cfg)
 
 
 def save_airplay_config(cfg: dict[str, Any]) -> None:
@@ -728,16 +806,60 @@ def _has_gst_rtp_viewer() -> bool:
         return False
 
 
+def _find_self_subcommand_pids(flag: str) -> list[int]:
+    pids: list[int] = []
+    uid = os.getuid()
+    my_pid = os.getpid()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == my_pid:
+            continue
+        try:
+            if entry.stat().st_uid != uid:
+                continue
+            cmdline = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if not cmdline:
+            continue
+        parts = [p.decode("utf-8", errors="ignore") for p in cmdline.split(b"\x00") if p]
+        if flag in parts[1:] and any("airplay-vnc" in p for p in parts[:2]):
+            pids.append(pid)
+    return pids
+
+
+def _read_mirror_viewer_pid() -> int:
+    viewer_pid_file = _runtime_path("mirror-viewer.pid")
+    if viewer_pid_file.exists():
+        try:
+            pid = int(viewer_pid_file.read_text(encoding="utf-8").strip())
+            if pid > 0 and pid != os.getpid():
+                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+                parts = [p.decode("utf-8", errors="ignore") for p in cmdline.split(b"\x00") if p]
+                if "--mirror-viewer" in parts[1:] and any("airplay-vnc" in p for p in parts[:2]):
+                    return pid
+        except (OSError, ValueError):
+            pass
+        viewer_pid_file.unlink(missing_ok=True)
+    found = _find_self_subcommand_pids("--mirror-viewer")
+    return found[0] if found else 0
+
+
 def _stop_mirror_viewer() -> None:
     viewer_pid_file = _runtime_path("mirror-viewer.pid")
-    vpid = _read_pid_file(viewer_pid_file, ("python", "airplay-vnc"))
-    if vpid > 0:
-        _terminate_pids([vpid])
+    pids = _find_self_subcommand_pids("--mirror-viewer")
+    vpid = _read_mirror_viewer_pid()
+    if vpid > 0 and vpid not in pids:
+        pids.insert(0, vpid)
+    if pids:
+        _terminate_pids(pids)
     viewer_pid_file.unlink(missing_ok=True)
 
 
 def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
-    import threading
+    import math
     import gi
     gi.require_version("Gst", "1.0")
     from gi.repository import Gst
@@ -750,10 +872,11 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
     app.setDesktopFileName("uxplay")
     if APP_ICON_PATH.exists():
         app.setWindowIcon(QtGui.QIcon(str(APP_ICON_PATH)))
-    app.setQuitOnLastWindowClosed(False)
+    app.setQuitOnLastWindowClosed(True)
 
     class TahoeMirrorWindow(QtWidgets.QWidget):
         frameReady = QtCore.pyqtSignal(int, int, bytes)
+        raiseRequested = QtCore.pyqtSignal()
 
         def __init__(self, udp_port: int, start_fs: bool) -> None:
             super().__init__()
@@ -766,8 +889,10 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
             self._drag_offset: QtCore.QPoint | None = None
             self._shown_once = False
             self._on_top = False
-            self._lock = threading.Lock()
-            self._hover_active = False
+            self._last_frame_ts = 0.0
+            self._anim_phase = 0.0
+            self._log_line_count = 0
+            self._device_name = load_airplay_config().get("last_iphone_name") or "iPhone"
 
             self.setWindowTitle("iPhone Mirroring")
             if APP_ICON_PATH.exists():
@@ -780,17 +905,17 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
             self._close_btn = QtWidgets.QPushButton("✕", self)
             self._close_btn.setFixedSize(26, 26)
             self._close_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-            self._close_btn.setToolTip("Stop Mirroring")
+            self._close_btn.setToolTip("Stop iPhone Mirroring")
             self._close_btn.setStyleSheet(
-                "QPushButton { background: rgba(20, 20, 22, 165); color: #ffffff;"
-                " border: 1px solid rgba(255, 255, 255, 70); border-radius: 13px;"
-                " font-size: 12px; font-weight: 600; }"
+                "QPushButton { background: rgba(18, 22, 32, 130); color: #ffffff;"
+                " border: none; border-radius: 13px; font-size: 12px; font-weight: 600; }"
                 "QPushButton:hover { background: rgba(220, 53, 69, 220); }"
             )
             self._close_btn.clicked.connect(self._request_stop)
             self._close_btn.hide()
 
             self.frameReady.connect(self._on_frame_ready, QtCore.Qt.ConnectionType.QueuedConnection)
+            self.raiseRequested.connect(self._bring_to_front, QtCore.Qt.ConnectionType.QueuedConnection)
 
             pipe_str = (
                 f'udpsrc port={self._port} caps="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96" ! '
@@ -802,15 +927,68 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
             sink.connect("new-sample", self._on_gst_sample)
             self._pipeline.set_state(Gst.State.PLAYING)
 
+            self._anim_timer = QtCore.QTimer(self)
+            self._anim_timer.setInterval(45)
+            self._anim_timer.timeout.connect(self._tick_connecting_anim)
+            self._anim_timer.start()
+
             self._parent_watch = QtCore.QTimer(self)
-            self._parent_watch.setInterval(600)
-            self._parent_watch.timeout.connect(self._check_parent_alive)
+            self._parent_watch.setInterval(400)
+            self._parent_watch.timeout.connect(self._check_parent_and_device)
             self._parent_watch.start()
 
-        def _check_parent_alive(self) -> None:
+            # Show immediately with the Apple iPhone Mirroring connecting gradient.
+            tw, th = self._fit_size(1170, 2532)
+            self._apply_size_preserving_center(tw, th)
+            self._shown_once = True
+            if self._start_fs:
+                self.showFullScreen()
+            else:
+                self.show()
+            self.raise_()
+
+        def _bring_to_front(self) -> None:
+            if self.isMinimized():
+                self.showNormal()
+            elif not self.isVisible():
+                self.show()
+            self.raise_()
+            self.activateWindow()
+
+        def _tick_connecting_anim(self) -> None:
+            if self._image is None:
+                self._anim_phase += 0.032
+                self.update()
+
+        def _check_parent_and_device(self) -> None:
             if _read_pid_file(_runtime_path("uxplay.pid"), ("uxplay",)) <= 0:
                 self._cleanup()
+                self.close()
                 app.quit()
+                return
+
+            detected = detect_iphone_name_from_log()
+            if detected and detected != self._device_name:
+                self._device_name = detected
+                remember_iphone_name(detected)
+                if self._image is None:
+                    self.update()
+
+            # If stream ended cleanly while uxplay remains ready, return to Connecting view.
+            if self._image is not None and (time.monotonic() - self._last_frame_ts) > 2.2:
+                log_path = _runtime_path("uxplay.log")
+                try:
+                    tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-8:])
+                except OSError:
+                    tail = ""
+                if "no longer true" in tail or "client HTTP request POST stop" in tail:
+                    self._image = None
+                    self._src_w = 0
+                    self._src_h = 0
+                    if not self.isFullScreen():
+                        tw, th = self._fit_size(1170, 2532)
+                        self._apply_size_preserving_center(tw, th)
+                    self.update()
 
         def _on_gst_sample(self, sink: Any) -> Any:
             sample = sink.emit("pull-sample")
@@ -871,6 +1049,7 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
             expected = fw * fh * 4
             if len(raw) < expected:
                 return
+            self._last_frame_ts = time.monotonic()
             img = QtGui.QImage(raw, fw, fh, fw * 4, QtGui.QImage.Format.Format_RGB32).copy()
             self._image = img
             if fw != self._src_w or fh != self._src_h:
@@ -878,8 +1057,7 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
                 if not self.isFullScreen():
                     tw, th = self._fit_size(fw, fh)
                     self._apply_size_preserving_center(tw, th)
-            if not self._shown_once:
-                self._shown_once = True
+            if not self.isVisible():
                 if self._start_fs:
                     self.showFullScreen()
                 else:
@@ -887,19 +1065,95 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
                 self.raise_()
             self.update()
 
+        def _paint_connecting_mesh(self, p: QtGui.QPainter, rect: QtCore.QRectF) -> None:
+            w, h = rect.width(), rect.height()
+            t = self._anim_phase
+
+            # Render soft flowing mesh at compact internal resolution for butter-smooth 60fps transitions
+            mw, mh = 140, 300
+            mesh_img = QtGui.QImage(mw, mh, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+            mp = QtGui.QPainter(mesh_img)
+            mp.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+
+            base = QtGui.QLinearGradient(0.0, 0.0, mw, mh)
+            base.setColorAt(0.0, QtGui.QColor("#f5c8be"))
+            base.setColorAt(0.45, QtGui.QColor("#f4ecee"))
+            base.setColorAt(0.75, QtGui.QColor("#4ab4e4"))
+            base.setColorAt(1.0, QtGui.QColor("#0a3b75"))
+            mp.fillRect(0, 0, mw, mh, base)
+
+            blobs = (
+                (0.18 + 0.08 * math.sin(t * 0.85), 0.24 + 0.09 * math.cos(t * 0.70), 0.78, QtGui.QColor(236, 134, 156, 205)),
+                (0.86 + 0.07 * math.cos(t * 0.65), 0.06 + 0.06 * math.sin(t * 0.90), 0.68, QtGui.QColor(251, 214, 178, 220)),
+                (0.44 + 0.09 * math.cos(t * 0.75), 0.43 + 0.08 * math.sin(t * 0.60), 0.62, QtGui.QColor(253, 246, 248, 200)),
+                (0.78 + 0.08 * math.sin(t * 0.55), 0.62 + 0.10 * math.cos(t * 0.80), 0.82, QtGui.QColor(34, 146, 210, 225)),
+                (0.24 + 0.10 * math.cos(t * 0.50), 0.94 + 0.05 * math.sin(t * 0.70), 0.85, QtGui.QColor(8, 52, 108, 235)),
+            )
+            for cx_n, cy_n, rad_n, col in blobs:
+                cx = mw * cx_n
+                cy = mh * cy_n
+                rad = max(mw, mh) * rad_n
+                rg = QtGui.QRadialGradient(cx, cy, rad)
+                rg.setColorAt(0.0, col)
+                c_mid = QtGui.QColor(col)
+                c_mid.setAlpha(int(col.alpha() * 0.45))
+                rg.setColorAt(0.55, c_mid)
+                c_end = QtGui.QColor(col)
+                c_end.setAlpha(0)
+                rg.setColorAt(1.0, c_end)
+                mp.fillRect(0, 0, mw, mh, rg)
+            mp.end()
+
+            p.drawImage(rect, mesh_img, QtCore.QRectF(mesh_img.rect()))
+
+            # Centered Connecting label + remembered iPhone model name
+            f_sub = QtGui.QFont("SF Pro Text")
+            f_sub.setPixelSize(max(11, round(w * 0.044)))
+            f_sub.setWeight(QtGui.QFont.Weight.Medium)
+            f_title = QtGui.QFont("SF Pro Display")
+            f_title.setPixelSize(max(19, round(w * 0.082)))
+            f_title.setWeight(QtGui.QFont.Weight.Bold)
+
+            fm_sub = QtGui.QFontMetrics(f_sub)
+            fm_title = QtGui.QFontMetrics(f_title)
+            gap = max(3, round(h * 0.008))
+            total_h = fm_sub.height() + gap + fm_title.height()
+            top_y = rect.y() + (h - total_h) * 0.48
+
+            p.setFont(f_sub)
+            p.setPen(QtGui.QColor(15, 22, 36, 175))
+            p.drawText(
+                QtCore.QRectF(rect.x() + 16, top_y, w - 32, fm_sub.height()),
+                QtCore.Qt.AlignmentFlag.AlignCenter,
+                "Connecting to",
+            )
+            p.setFont(f_title)
+            p.setPen(QtGui.QColor(10, 14, 24, 232))
+            p.drawText(
+                QtCore.QRectF(rect.x() + 16, top_y + fm_sub.height() + gap, w - 32, fm_title.height()),
+                QtCore.Qt.AlignmentFlag.AlignCenter,
+                self._device_name or "iPhone",
+            )
+
         def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
             p = QtGui.QPainter(self)
+            p.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Source)
+            p.fillRect(self.rect(), QtCore.Qt.GlobalColor.transparent)
+            p.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
             p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
             p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform, True)
-            if self._image is None:
-                p.end()
-                return
+            p.setRenderHint(QtGui.QPainter.RenderHint.TextAntialiasing, True)
+
             rect = QtCore.QRectF(self.rect())
             radius = 0.0 if self.isFullScreen() else max(18.0, min(rect.width(), rect.height()) * 0.135)
             path = QtGui.QPainterPath()
             path.addRoundedRect(rect, radius, radius)
             p.setClipPath(path)
-            p.drawImage(rect, self._image, QtCore.QRectF(self._image.rect()))
+
+            if self._image is not None:
+                p.drawImage(rect, self._image, QtCore.QRectF(self._image.rect()))
+            else:
+                self._paint_connecting_mesh(p, rect)
             p.end()
 
         def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
@@ -908,12 +1162,10 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
 
         def enterEvent(self, event: QtGui.QEnterEvent) -> None:
             super().enterEvent(event)
-            self._hover_active = True
             self._close_btn.show()
 
         def leaveEvent(self, event: QtCore.QEvent) -> None:
             super().leaveEvent(event)
-            self._hover_active = False
             self._close_btn.hide()
 
         def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
@@ -938,18 +1190,21 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
         def mouseDoubleClickEvent(self, _event: QtGui.QMouseEvent) -> None:
             if self.isFullScreen():
                 self.showNormal()
-                if self._src_w > 0 and self._src_h > 0:
-                    tw, th = self._fit_size(self._src_w, self._src_h)
-                    self._apply_size_preserving_center(tw, th)
+                fw = self._src_w if self._src_w > 0 else 1170
+                fh = self._src_h if self._src_h > 0 else 2532
+                tw, th = self._fit_size(fw, fh)
+                self._apply_size_preserving_center(tw, th)
             else:
                 self.showFullScreen()
 
         def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
             delta = event.angleDelta().y()
-            if delta and not self.isFullScreen() and self._src_w > 0 and self._src_h > 0:
+            if delta and not self.isFullScreen():
                 step = 0.04 if delta > 0 else -0.04
                 self._scale_preset = max(0.35, min(0.84, self._scale_preset + step))
-                tw, th = self._fit_size(self._src_w, self._src_h)
+                fw = self._src_w if self._src_w > 0 else 1170
+                fh = self._src_h if self._src_h > 0 else 2532
+                tw, th = self._fit_size(fw, fh)
                 self._apply_size_preserving_center(tw, th)
 
         def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
@@ -959,8 +1214,17 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
                 else:
                     self._request_stop()
 
+        def _open_options(self) -> None:
+            _spawn_detached(
+                [sys.executable, str(Path(__file__).resolve()), "settings", "--tab", "airplay"],
+                _runtime_path("settings-ui.log"),
+            )
+
         def _show_context_menu(self, global_pos: QtCore.QPoint) -> None:
             menu = QtWidgets.QMenu(self)
+            act_opts = menu.addAction("Options / Settings…")
+            act_opts.triggered.connect(self._open_options)
+            menu.addSeparator()
             for label, preset in (("Small", 0.50), ("Medium", 0.68), ("Large", 0.80)):
                 act = menu.addAction(f"Size: {label}")
                 act.triggered.connect(lambda _=False, s=preset: self._set_scale(s))
@@ -979,33 +1243,70 @@ def run_mirror_viewer(port: int, fullscreen: bool = False) -> int:
             if self.isFullScreen():
                 self.showNormal()
             self._scale_preset = preset
-            if self._src_w > 0 and self._src_h > 0:
-                tw, th = self._fit_size(self._src_w, self._src_h)
-                self._apply_size_preserving_center(tw, th)
+            fw = self._src_w if self._src_w > 0 else 1170
+            fh = self._src_h if self._src_h > 0 else 2532
+            tw, th = self._fit_size(fw, fh)
+            self._apply_size_preserving_center(tw, th)
 
         def _toggle_on_top(self, checked: bool) -> None:
             self._on_top = bool(checked)
             self.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, self._on_top)
-            if self._shown_once:
-                self.show()
+            self.show()
 
         def _cleanup(self) -> None:
+            self._anim_timer.stop()
             self._parent_watch.stop()
             if hasattr(self, "_pipeline") and self._pipeline is not None:
                 self._pipeline.set_state(Gst.State.NULL)
+                self._pipeline.get_state(200 * Gst.MSECOND)
 
-        def _request_stop(self) -> None:
-            self._cleanup()
-            stop_airplay()
+        def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+            if not getattr(self, "_stopped", False):
+                self._stopped = True
+                self._cleanup()
+                _runtime_path("mirror-viewer.pid").unlink(missing_ok=True)
+                stop_airplay()
+            event.accept()
             app.quit()
 
+        def _request_stop(self) -> None:
+            self.close()
+
     win = TahoeMirrorWindow(port, fullscreen)
+    signal.signal(signal.SIGUSR1, lambda *_: win.raiseRequested.emit())
     return app.exec()
+
+
+def _signal_existing_viewer() -> bool:
+    vpid = _read_mirror_viewer_pid()
+    if vpid > 0:
+        try:
+            os.kill(vpid, signal.SIGUSR1)
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def open_mirror_app() -> int:
+    """Auto-start AirPlay and show the iPhone Mirroring window (or focus if already open)."""
+    if _signal_existing_viewer():
+        return 0
+    existing = [pid for pid, _ in find_pids_by_exe(("uxplay",))]
+    if existing and _read_pid_file(_runtime_path("uxplay.pid"), ("uxplay",)) == existing[0]:
+        # Already running without viewer (or stale viewer); restart cleanly so RTP binds to the new viewer.
+        _terminate_pids(existing)
+    ok, msg = start_airplay()
+    if not ok:
+        # Fall back to Settings UI only if AirPlay failed to start (e.g. uxplay missing).
+        return run_ui("airplay")
+    return 0
 
 
 def start_airplay() -> tuple[bool, str]:
     existing = [pid for pid, _ in find_pids_by_exe(("uxplay",))]
     if existing and _read_pid_file(_runtime_path("uxplay.pid"), ("uxplay",)) == existing[0]:
+        _signal_existing_viewer()
         return True, "AirPlay already running."
 
     if not shutil.which("uxplay"):
@@ -1129,27 +1430,7 @@ def start_vnc() -> tuple[bool, str]:
 
 
 def _find_layout_wait_pids() -> list[int]:
-    pids: list[int] = []
-    uid = os.getuid()
-    my_pid = os.getpid()
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
-        pid = int(entry.name)
-        if pid == my_pid:
-            continue
-        try:
-            if entry.stat().st_uid != uid:
-                continue
-            cmdline = (entry / "cmdline").read_bytes()
-        except OSError:
-            continue
-        if not cmdline:
-            continue
-        parts = [p.decode("utf-8", errors="ignore") for p in cmdline.split(b"\x00") if p]
-        if "--layout-wait" in parts[1:] and any("airplay-vnc" in p for p in parts[:2]):
-            pids.append(pid)
-    return pids
+    return _find_self_subcommand_pids("--layout-wait")
 
 
 def stop_vnc() -> tuple[bool, str]:
@@ -2120,8 +2401,10 @@ def main() -> int:
     p_set_vnc = sub.add_parser("set-vnc")
     p_set_vnc.add_argument("json_patch")
 
-    p_ui = sub.add_parser("ui")
-    p_ui.add_argument("--tab", default="airplay", choices=("airplay", "vnc", "info", "logs"))
+    sub.add_parser("open")
+    sub.add_parser("ui").add_argument("--tab", default="airplay", choices=("airplay", "vnc", "info", "logs"))
+    p_set = sub.add_parser("settings")
+    p_set.add_argument("--tab", default="airplay", choices=("airplay", "vnc", "info", "logs"))
 
     parser.add_argument("--tab", default="airplay", choices=("airplay", "vnc", "info", "logs"))
     parser.add_argument("--layout-wait", action="store_true", help=argparse.SUPPRESS)
@@ -2135,7 +2418,9 @@ def main() -> int:
     if args.mirror_viewer and args.mirror_port > 0:
         return run_mirror_viewer(args.mirror_port, fullscreen=args.mirror_fullscreen)
 
-    cmd = args.cmd or "ui"
+    cmd = args.cmd
+    if cmd is None or cmd == "open":
+        return open_mirror_app()
     if cmd == "status":
         print(json.dumps(get_status()))
         return 0
@@ -2162,7 +2447,7 @@ def main() -> int:
         ok, msg = update_airplay_config(_parse_patch(args.json_patch))
     elif cmd == "set-vnc":
         ok, msg = update_vnc_config(_parse_patch(args.json_patch))
-    elif cmd == "ui":
+    elif cmd in ("settings", "ui"):
         return run_ui(getattr(args, "tab", "airplay"))
     else:
         return 1

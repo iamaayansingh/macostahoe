@@ -39,6 +39,13 @@ if os.environ.get("MAC_TAHOE_UPDATED") == "1":
     from repository_maintenance import main
     main(["--auto"])
 
+try:
+    from PyQt6.QtCore import QCoreApplication, Qt
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
+    import PyQt6.QtWebEngineWidgets  # noqa: F401
+except Exception:
+    pass
+
 from installer_ui import main
 
 raise SystemExit(main(sys.argv[1:]))

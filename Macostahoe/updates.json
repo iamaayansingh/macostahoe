@@ -1,7 +1,29 @@
 {
   "repository": "iamaayansingh/macostahoe",
-  "latest": "0.110.0",
+  "latest": "0.111.0",
   "releases": [
+    {
+      "version": "0.111.0",
+      "title": "Siri Liquid Glass Orb, Calendar, Notes, Tahoe Icons & Menu Bar Controls",
+      "channel": "recommended",
+      "fixes": [
+        "Added floating macOS Tahoe Siri Liquid Glass WebGL orb with exact backdrop refraction, zero outer KWin blur, Wayland dragging, calm smooth voice-reactive animation, 3-second pause auto-submit, compact answer card, and expandable Siri app with conversation history",
+        "Renamed AI Assistance to Siri in System Settings with live 45-slider orb appearance controls, Auto/API/Local AI mode switching (Google Gemini, DeepSeek, OpenAI, Anthropic, Groq, OpenRouter, Ollama/llama.cpp), and Microphone selector defaulting to connected headset/headphones (auto A2DP ↔ HSP/HFP switching)",
+        "Integrated Siri AI chat and screen vision ('look at my screen' screenshot attachment) directly into Alt+Space with Ask Siri (real Siri orb logo) above Search in Web (real Safari compass logo) and Alt+1..4 scope shortcuts",
+        "Added macOS Tahoe Calendar app (synced with Reminders, double-click movable event popover, pill Day|Week|Month|Year switcher, Jul 17 icon) and Notes app (Math Notes inline auto-calc, attach menu, sketch, audio recording)",
+        "Upgraded all custom app icons (Calendar, Notes, Reminders, Calculator, Clock, AirDrop, iPhone Mirroring, AirPlay, Siri) to cohesive macOS Tahoe 26 Liquid Glass squircles",
+        "Added full-size macOS Tahoe charging battery icon with bold protruding bolt + cutout halo and Old Green / Old Bolt / New Tahoe switcher in Settings → Battery",
+        "Updated top menu bar Siri icon, added Search button toggle (Settings → Siri, right-click, and All Controls), and added one-click + Bar / On Bar pinning in All Controls",
+        "Applied smooth bottom fade to Notification Center and removed Kali dragon watermark from Files headerbar",
+        "Bundled siri_ai.py, siri_orb_settings.py, mactahoe-siri.desktop, and KWin liquidglass orb exclusions in the installer so every device matches out of the box"
+      ],
+      "apply": [
+        "apps",
+        "plasmoids",
+        "gtk",
+        "settings"
+      ]
+    },
     {
       "version": "0.110.0",
       "title": "Privacy Dots, 4K GPU Screen Record, iPhone Mirroring & Smooth Performance",
@@ -13,7 +35,7 @@
         "Fixed MacOptionsMenu QML null TypeErrors, throttled Dock polling, tuned Brave Wayland GPU flags, downscaled oversized 1024px icons, and reduced idle RAM & plasmashell CPU usage",
         "Redesigned macOS 26 Tahoe Lock Screen with calibrated Liquid/Frosted glass curves, numeral-band BT.709 Auto Color, Time format & Password pill Frost controls synced live in Settings → Lock Screen",
         "Added Dock Liquid Glass slider (0 liquid light-bend ↔ 100 frosted), fixed Dock margin overflow & hover zoom margins, and refined Control Center / Battery / Reminders widget sizing",
-        "Disabled bottom screen-edge blue glow, rendered iPhone Mirroring in a borderless iPhone-curved window titled iPhone Mirroring with its own icon, and auto-mapped BitChord to Music with Apple Music icon"
+        "Disabled bottom screen-edge blue glow, added borderless iPhone-curved iPhone Mirroring window with connecting mesh animation, auto-remembered iPhone model name, right-click Options, liquidglass exclusion, and BitChord → Music Apple Music icon"
       ],
       "apply": [
         "apps",

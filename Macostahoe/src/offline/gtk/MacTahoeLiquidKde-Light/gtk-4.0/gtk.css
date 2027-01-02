@@ -7889,6 +7889,12 @@ popover.details-popover .actions > button {
   padding: 8px;
 }
 
+/* Hide distribution headerbar watermarks (e.g. Kali's libadwaita logo). */
+window headerbar > windowhandle,
+window headerbar > windowhandle:backdrop {
+  background-image: none;
+}
+
 window.shortcuts headerbar > windowhandle {
   padding: 0;
 }

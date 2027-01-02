@@ -169,22 +169,23 @@ def _read_battery_indicator():
         from theme_switch import _evaluate_plasma_script
         out = _evaluate_plasma_script(
             "const plugins = ['org.kde.mac-tahoe-liquid-kde.controlcenter', 'org.kde.mac-tahoe-liquid-kde.battery'];"
-            "let value = 'green';"
+            "let value = 'tahoe';"
             "for (const p of panels()) { for (const w of p.widgets()) {"
             "  if (!plugins.includes(w.type)) continue;"
             "  w.currentConfigGroup = ['General'];"
-            "  const v = String(w.readConfig('batteryIndicator', 'green'));"
-            "  if (v === 'bolt') { value = 'bolt'; break; }"
+            "  const v = String(w.readConfig('batteryIndicator', 'tahoe'));"
+            "  if (v === 'green' || v === 'bolt' || v === 'tahoe') { value = v; break; }"
             "} }"
             "print(value);"
         )
-        return "bolt" if out.strip() == "bolt" else "green"
+        v = (out or "").strip()
+        return v if v in ("green", "bolt", "tahoe") else "tahoe"
     except Exception:
-        return "green"
+        return "tahoe"
 
 
 def _write_battery_indicator(value):
-    safe = "bolt" if value == "bolt" else "green"
+    safe = value if value in ("green", "bolt", "tahoe") else "green"
     try:
         import sys as _sys
         scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
@@ -305,13 +306,13 @@ def add_battery_controls(window):
     p_layout.addWidget(picker)
     column.addWidget(profile_row)
 
-    # Indicator selector: Green | Bolt
+    # Indicator selector: Old Green | Old Bolt | New Tahoe
     indicator_row = QWidget(card)
     indicator_row.setStyleSheet("background: transparent;")
     i_layout = QHBoxLayout(indicator_row)
     i_layout.setContentsMargins(0, 0, 0, 0)
-    i_layout.addWidget(window.label("Indicator"), 1)
-    indicator_tabs = settings_tabs(window, "batteryIndicator", "Indicator", ("Green", "Bolt"))
+    i_layout.addWidget(window.label("Battery Icon"), 1)
+    indicator_tabs = settings_tabs(window, "batteryIndicator", "Battery Icon", ("Old Green", "Old Bolt", "New Tahoe"))
     i_layout.addWidget(indicator_tabs)
     column.addWidget(indicator_row)
 
@@ -397,7 +398,7 @@ def add_battery_controls(window):
             if low_power:
                 chunk = "#ffcc00"
             elif plugged or charging:
-                chunk = "#f5f5f7" if indicator == "bolt" else "#34c759"
+                chunk = "#f5f5f7" if indicator in ("bolt", "tahoe") else "#34c759"
             elif percent <= 20:
                 chunk = "#ff3b30"
             else:
@@ -470,10 +471,10 @@ def add_battery_controls(window):
         QTimer.singleShot(250, refresh_status)
 
     def on_indicator_changed(index):
-        _write_battery_indicator("bolt" if index == 1 else "green")
+        _write_battery_indicator(("green", "bolt", "tahoe")[index] if 0 <= index < 3 else "green")
         refresh_status()
 
-    indicator_tabs.setCurrentIndex(1 if _read_battery_indicator() == "bolt" else 0)
+    indicator_tabs.setCurrentIndex({"green": 0, "bolt": 1, "tahoe": 2}.get(_read_battery_indicator(), 0))
     indicator_tabs.currentChanged.connect(on_indicator_changed)
     picker.activated.connect(set_profile)
 
@@ -981,8 +982,8 @@ def configure_view(window, page, panel, view, root):
         indicator_row = QWidget(panel)
         ind_layout = QHBoxLayout(indicator_row)
         ind_layout.setContentsMargins(6, 4, 0, 0)
-        ind_layout.addWidget(window.label("Indicator"), 1)
-        indicator_tabs = settings_tabs(window, "batteryIndicator", "Indicator", ("Green", "Bolt"))
+        ind_layout.addWidget(window.label("Battery Icon"), 1)
+        indicator_tabs = settings_tabs(window, "batteryIndicator", "Battery Icon", ("Old Green", "Old Bolt", "New Tahoe"))
         ind_layout.addWidget(indicator_tabs)
         column.addWidget(indicator_row)
 
@@ -991,21 +992,22 @@ def configure_view(window, page, panel, view, root):
                 from theme_switch import _evaluate_plasma_script
                 out = _evaluate_plasma_script(
                     "const plugins = ['org.kde.mac-tahoe-liquid-kde.controlcenter', 'org.kde.mac-tahoe-liquid-kde.battery'];"
-                    "let value = 'green';"
+                    "let value = 'tahoe';"
                     "for (const p of panels()) { for (const w of p.widgets()) {"
                     "  if (!plugins.includes(w.type)) continue;"
                     "  w.currentConfigGroup = ['General'];"
-                    "  const v = String(w.readConfig('batteryIndicator', 'green'));"
-                    "  if (v === 'bolt') { value = 'bolt'; break; }"
+                    "  const v = String(w.readConfig('batteryIndicator', 'tahoe'));"
+                    "  if (v === 'green' || v === 'bolt' || v === 'tahoe') { value = v; break; }"
                     "} }"
                     "print(value);"
                 )
-                return "bolt" if out.strip() == "bolt" else "green"
+                v = (out or "").strip()
+                return v if v in ("green", "bolt", "tahoe") else "tahoe"
             except Exception:
-                return "green"
+                return "tahoe"
 
         def write_indicator(index):
-            value = "bolt" if index == 1 else "green"
+            value = ("green", "bolt", "tahoe")[index] if 0 <= index < 3 else "green"
             try:
                 from theme_switch import _evaluate_plasma_script
                 _evaluate_plasma_script(
@@ -1020,7 +1022,7 @@ def configure_view(window, page, panel, view, root):
             except Exception:
                 pass
 
-        indicator_tabs.setCurrentIndex(1 if read_indicator() == "bolt" else 0)
+        indicator_tabs.setCurrentIndex({"green": 0, "bolt": 1, "tahoe": 2}.get(read_indicator(), 0))
         indicator_tabs.currentChanged.connect(write_indicator)
 
         settings = GlassButton(window.t("Battery Settings…") + " ↗")

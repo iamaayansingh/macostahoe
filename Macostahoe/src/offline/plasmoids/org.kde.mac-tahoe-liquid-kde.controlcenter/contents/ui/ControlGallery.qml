@@ -44,6 +44,7 @@ Window {
     }
 
     signal addRequested(string controlId)
+    signal toggleTopBarRequested(string controlId)
     signal doneRequested()
 
     function filteredControls(): var {
@@ -353,6 +354,34 @@ Window {
                                                     color: "white"
                                                     font.pixelSize: 13
                                                     font.weight: Font.Bold
+                                                }
+                                            }
+                                            // Pin/Unpin directly on the Top Menu Bar from All Controls
+                                            QQC.AbstractButton {
+                                                id: pinTopBarBtn
+                                                readonly property bool isPinned: (gallery.topBarIds || []).includes(cardWrap.modelData.id)
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 4
+                                                anchors.bottom: parent.bottom
+                                                anchors.bottomMargin: 4
+                                                implicitWidth: pinLbl.implicitWidth + 12
+                                                implicitHeight: 18
+                                                hoverEnabled: true
+                                                onClicked: gallery.toggleTopBarRequested(cardWrap.modelData.id)
+                                                background: Rectangle {
+                                                    radius: 9
+                                                    color: pinTopBarBtn.isPinned ? "#34c759"
+                                                         : pinTopBarBtn.hovered ? Qt.rgba(0, 0, 0, 0.72)
+                                                         : Qt.rgba(0, 0, 0, 0.48)
+                                                }
+                                                contentItem: Text {
+                                                    id: pinLbl
+                                                    text: pinTopBarBtn.isPinned ? i18n("On Bar") : i18n("+ Bar")
+                                                    color: "white"
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.DemiBold
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
                                                 }
                                             }
                                             // Subtle count pill on top-right when multiple copies are placed.

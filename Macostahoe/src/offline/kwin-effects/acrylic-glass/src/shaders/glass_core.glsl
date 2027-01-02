@@ -37,6 +37,8 @@ uniform bool backdropBlurMix;
 uniform float backdropShadow;      // darkening at full coverage
 uniform float backdropCurve;       // falloff exponent
 uniform float backdropTopFade;     // fade below the top edge
+uniform vec2 backdropBottomFade;   // fade above scroll bottom (x=start, y=end, device px)
+uniform vec2 cardBottomFade;       // per-card bottom fade (x=start, y=end, device px)
 uniform float highlightWidth;
 uniform float highlightStrength;
 uniform bool dockSurface;
@@ -57,14 +59,21 @@ void main()
 {
     if (backdropMode) {
         // The backdrop and its shadow share the tile silhouette and feather.
+        bool hasBottomFade = backdropBottomFade.y > backdropBottomFade.x;
         float dUnion = 1e6;
+        float dKeep = 1e6;
         for (int i = 0; i < 24; ++i) {
             if (i >= backdropCount) break;
             float r = backdropRadii[i];
             vec2 q = abs(vertex - backdropShapes[i].xy) - backdropShapes[i].zw + r;
             // Interior depth is irrelevant below the nonnegative shadow gap.
-            dUnion = min(dUnion, length(max(q, 0.0)) - r);
-            if (dUnion <= 0.0) break;
+            float d = length(max(q, 0.0)) - r;
+            if (hasBottomFade && backdropShapes[i].y - backdropShapes[i].w >= backdropBottomFade.y) {
+                dKeep = min(dKeep, d);
+            } else {
+                dUnion = min(dUnion, d);
+            }
+            if (!hasBottomFade && dUnion <= 0.0) break;
         }
         // Fit the outer feather into the transparent margin when the window
         // clips the requested reach. Keep the falloff anchored to the tiles.
@@ -76,6 +85,15 @@ void main()
         float cover = pow(1.0 - smoothstep(backdropGap, reach, distance), backdropCurve);
         if (backdropTopFade > 0.0) {
             cover *= smoothstep(0.0, backdropTopFade, vertex.y);
+        }
+        if (hasBottomFade) {
+            cover *= 1.0 - smoothstep(backdropBottomFade.x, backdropBottomFade.y, vertex.y);
+            if (dKeep < 1e5) {
+                float outsideKeep = max(dKeep, 0.0);
+                float distKeep = max(outsideKeep, reach * outsideKeep / max(outsideKeep + room, 0.001));
+                float coverKeep = pow(1.0 - smoothstep(backdropGap, reach, distKeep), backdropCurve);
+                cover = max(cover, coverKeep);
+            }
         }
         if (cover <= 0.001) {
             discard;
@@ -180,5 +198,9 @@ void main()
         surface.rgb *= lgCardGain(texUnit, lensCenter, halfSize * 0.5 / safeBackgroundSize,
                                   colorMatrix, surface.rgb - (vec4(col, 1.0) * colorMatrix).rgb, cardContrast);
     }
-    LG_OUT = surface * (mask * opacity);
+    float bottomFade = 1.0;
+    if (cardBottomFade.y > cardBottomFade.x) {
+        bottomFade = 1.0 - smoothstep(cardBottomFade.x, cardBottomFade.y, vertex.y);
+    }
+    LG_OUT = surface * (mask * opacity * bottomFade);
 }

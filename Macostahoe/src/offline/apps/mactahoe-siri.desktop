@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Siri
+Comment=MacTahoe liquid glass voice assistant orb
+Icon=siri-orb
+Exec=@SIRI_BIN@
+StartupNotify=false
+NoDisplay=true
+Terminal=false
+Categories=Utility;
+StartupWMClass=mactahoe-siri
